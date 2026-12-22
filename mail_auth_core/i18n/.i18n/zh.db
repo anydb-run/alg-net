@@ -1,0 +1,118 @@
+$3H--mITHAkp178U06mrzVg
+zJR125Xq2DmtuuXTaNjuVg # mail_auth_core
+szsmN58Y0K0fmGu_hFm5CQ 纯无 IO 的邮件认证原语库，涵盖 DKIM、SPF 步进状态机与 DMARC 策略解析对齐，不依赖正则表达式与 serde。
+DzzedLtQehuvlq8925quUQ # 核心能力
+aKussBubNB0e6QiGsVh2Uw DKIM 密钥与签名：支持 RSA-2048-SHA256 与 Ed25519-SHA256，RSA 私钥可紧凑编码为固定 256 字节大端素数 `p || q` 并双向无损还原
+jtbPsKZpcZJ_9DR55c9kIw DKIM 规范化与验签：零正则解析签名头，支持 `relaxed` 与 `simple` 头体规范化、折叠头还原、自底向上重名头选择以及 TXT / 原始公钥字节验签
+Bakl42fElWJMp4Ny2lrAsA SPF 步进状态机：无 IO 驱动 `v=spf1` 机制与修饰符求值，严格执行最多 10 次 DNS 机制查询与最多 2 次空查询熔断
+Pa5NJrtNNGG-WxKnf6CjBg DMARC 策略解析与对齐：解析 `p`、`sp`、`adkim`、`aspf`、`pct`、`rua`、`ruf` 标签，支持严格与宽松组织域对齐及自定义组织域提取函数
+c7yO0TjBe2gWQWd9W3eqzQ 特性按需裁剪：支持默认 `send` + `verify`，也可单独启用 `send` 或 `verify`
+d43qQInY_dId-WEfcYtS-g # 使用演示
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+PI8Apl1WOYBaS6pL9QeHgw use std::net::{IpAddr, Ipv4Addr};
+Il91CLW9TVdOYdtv1vACRA use mail_auth_core::{
+-tP7MxPNWZoe10hk37T2ow DkimKey, DkimSigner, DmarcPolicy, RsaKeyPair, SpfDnsAnswer, SpfEval, SpfQueryKind, SpfStep,
+0Qvnc0z6CSJCF6h-mB5XrQ ed25519_from_seed, rsa_pq_from_bytes, rsa_pq_to_bytes, verify_dkim_msg,
+JoYQRljUpn_YD372_n0-aA fn run() -> mail_auth_core::Result<()> {
+biJtwsbiCFxsjCQu96oZvQ let raw_msg = b"From: alice@mail.example.com\r\n\
+14HucKFEmfRjU2l5LKwX1Q To: bob@example.org\r\n\
+Zh8vPbR8Z9TgpJBFT4YdsA Subject: Hello\r\n\
+1EzaQGcOn1DJFIr_WASQBQ \r\n\
+LPnumL-UKz_TJP0hQHXoow Plain message body.  \r\n\r\n";
+e5RnNhtAWMfRFziT76bRfA // 1. RSA-2048 紧凑 (p, q) 导出还原与 DKIM 签验往返
+DKDNggxZiyDr6mjcc8_x2g let rsa_key = RsaKeyPair::from_seed([7u8; 32])?;
+jK2OkuHzqcXK-a10njQzJg let pq = rsa_pq_to_bytes(&rsa_key)?;
+J9LP_9Sz5dUkHDljRIltWQ let restored_rsa = rsa_pq_from_bytes(&pq)?;
+m8MyPGRpznszggb8FSFqjA let rsa_txt = restored_rsa.dkim_txt_value()?;
+BKmPTh17XBz3IsHd-m2Gcw let rsa_signer = DkimSigner::new("example.com", "s1", DkimKey::Rsa(restored_rsa));
+4LXhd2JM4E4uK-2NEoA_zA let rsa_sig_hdr = rsa_signer.sign(raw_msg)?;
+wlzStrt-qQdmo_uNdGF_KQ let mut rsa_signed_msg = format!("{rsa_sig_hdr}\r\n").into_bytes();
+shfS2x_vJlknEKTQHPqjnA rsa_signed_msg.extend_from_slice(raw_msg);
+_qwyc_Y1E3aKQlDAcQqPGQ verify_dkim_msg(&rsa_signed_msg, &rsa_txt)?;
+9NunIM_SCcbdGnSkE3hrxA // 2. Ed25519 签验往返
+aINWU4VcCgSnKns_q_2VHg let ed_key = ed25519_from_seed(&[42u8; 32]);
+uUN7kGljaGf0bRkDyq9UuA let ed_txt = ed_key.dkim_txt_value();
+xZpPSna0iTXhN2AIbfX-3w let ed_signer = DkimSigner::new("example.com", "ed1", DkimKey::Ed25519(ed_key));
+f7F-mjyWhMUKULwMlFsddQ let ed_sig_hdr = ed_signer.sign(raw_msg)?;
+FwW1os3dWkdvhNPBoQYzsg let mut ed_signed_msg = format!("{ed_sig_hdr}\r\n").into_bytes();
+71-8Wmr0Gx8-aJaG6-lh6A ed_signed_msg.extend_from_slice(raw_msg);
+ixoYvxDfmZcEAxvOaCYNuQ verify_dkim_msg(&ed_signed_msg, &ed_txt)?;
+-dwpWIuciIevmW3HIfFf5w // 3. SPF 无 IO 步进状态机
+RcWrJbeD-kiN_G6LzWf3Bg let client_ip = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 12));
+y-AkDPUNI5YJROfjxMD6hQ let mut spf = SpfEval::new(client_ip, "example.com");
+kk1WB6pXTIJCDzFpLSZypA let spf_outcome = loop {
+YBWc3Auxq-sD2hW2z6qlVw match spf.step() {
+K3SoHQV6TboGSd5UDQaOmg SpfStep::NeedDns { qtype, name } => {
+-PC_ZTPhiBGgPMgtHVrYVQ let answer = match (qtype, name.as_str()) {
+04nZLebJJW8ERckTOCc1Tg (SpfQueryKind::Txt, "example.com") => {
+QUEaVW5b8bQtybJEuu-ChA SpfDnsAnswer::Txt(vec!["v=spf1 ip4:198.51.100.0/24 -all".to_owned()])
+hVskmIbJhzDDn3zxc-TuAg _ => SpfDnsAnswer::NotFound,
+vxDFD8e9tnsS8UMa7VJB6w spf.feed_dns(answer);
+qKUByl4x0j4_gXM_ygTqfg SpfStep::Done(outcome) => break outcome,
+10U1KRRddYW4Cl7hb-teBQ println!("SPF outcome: {spf_outcome:?}");
+58C4CFgkBFrCA06cW-ioQQ // 4. DMARC 策略解析与对齐判定
+Sdydm_05t2gthxk1-6_Trw let policy = DmarcPolicy::parse(
+3rX9QKU0JVq85M6YEyGagQ "v=DMARC1; p=reject; sp=quarantine; adkim=r; aspf=s; pct=100; rua=mailto:dmarc@example.com",
+6zA02IB0ID9QNPBqQN36WA let res = policy.evaluate_default("mail.example.com", &["example.com"], Some("example.com"), true);
+CgboFDpenUGhZkI1-B_clg println!("DMARC result: {res:?}");
+IiaUsE3iirBwE11e74ZaEA Ok(())
+j9puHgaNvpb1sY_XsgqlVw ```
+@README.md/en/3H--mITHAkp178U06mrzVg
+zJR125Xq2DmtuuXTaNjuVg # mail_auth_core
+szsmN58Y0K0fmGu_hFm5CQ A pure, IO-free email authentication primitive library covering DKIM, a step-wise SPF state machine, and DMARC policy parsing and alignment, with no dependency on regular expressions or serde.
+DzzedLtQehuvlq8925quUQ # Core Capabilities
+aKussBubNB0e6QiGsVh2Uw DKIM Keys and Signatures: Supports RSA-2048-SHA256 and Ed25519-SHA256; RSA private keys can be compactly encoded as a fixed 256-byte big-endian `p || q` with bidirectional lossless recovery
+jtbPsKZpcZJ_9DR55c9kIw DKIM Canonicalization and Verification: Zero-regex parsing of signature headers; supports `relaxed` and `simple` header/body canonicalization, folded-header unfolding, bottom-up duplicate-header selection, and verification against TXT records or raw public-key bytes
+Bakl42fElWJMp4Ny2lrAsA SPF Step-wise State Machine: IO-free evaluation of `v=spf1` mechanisms and modifiers, with strict enforcement of at most 10 DNS mechanism lookups and a circuit breaker limiting null queries to at most 2
+Pa5NJrtNNGG-WxKnf6CjBg DMARC Policy Parsing and Alignment: Parses `p`, `sp`, `adkim`, `aspf`, `pct`, `rua`, and `ruf` tags; supports strict and relaxed organizational-domain alignment and a custom organizational-domain extraction function
+c7yO0TjBe2gWQWd9W3eqzQ On-demand feature trimming: supports the default `send` + `verify` pairing, or `send` / `verify` can be enabled individually
+d43qQInY_dId-WEfcYtS-g # Usage Examples
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+PI8Apl1WOYBaS6pL9QeHgw use std::net::{IpAddr, Ipv4Addr};
+Il91CLW9TVdOYdtv1vACRA use mail_auth_core::{
+-tP7MxPNWZoe10hk37T2ow DkimKey, DkimSigner, DmarcPolicy, RsaKeyPair, SpfDnsAnswer, SpfEval, SpfQueryKind, SpfStep,
+0Qvnc0z6CSJCF6h-mB5XrQ ed25519_from_seed, rsa_pq_from_bytes, rsa_pq_to_bytes, verify_dkim_msg,
+JoYQRljUpn_YD372_n0-aA fn run() -> mail_auth_core::Result<()> {
+biJtwsbiCFxsjCQu96oZvQ let raw_msg = b"From: alice@mail.example.com\r\n\
+14HucKFEmfRjU2l5LKwX1Q To: bob@example.org\r\n\
+Zh8vPbR8Z9TgpJBFT4YdsA Subject: Hello\r\n\
+1EzaQGcOn1DJFIr_WASQBQ \r\n\
+LPnumL-UKz_TJP0hQHXoow Plain message body.  \r\n\r\n";
+e5RnNhtAWMfRFziT76bRfA // 1. RSA-2048 compact (p, q) export/restore and DKIM sign/verify round-trip
+DKDNggxZiyDr6mjcc8_x2g let rsa_key = RsaKeyPair::from_seed([7u8; 32])?;
+jK2OkuHzqcXK-a10njQzJg let pq = rsa_pq_to_bytes(&rsa_key)?;
+J9LP_9Sz5dUkHDljRIltWQ let restored_rsa = rsa_pq_from_bytes(&pq)?;
+m8MyPGRpznszggb8FSFqjA let rsa_txt = restored_rsa.dkim_txt_value()?;
+BKmPTh17XBz3IsHd-m2Gcw let rsa_signer = DkimSigner::new("example.com", "s1", DkimKey::Rsa(restored_rsa));
+4LXhd2JM4E4uK-2NEoA_zA let rsa_sig_hdr = rsa_signer.sign(raw_msg)?;
+wlzStrt-qQdmo_uNdGF_KQ let mut rsa_signed_msg = format!("{rsa_sig_hdr}\r\n").into_bytes();
+shfS2x_vJlknEKTQHPqjnA rsa_signed_msg.extend_from_slice(raw_msg);
+_qwyc_Y1E3aKQlDAcQqPGQ verify_dkim_msg(&rsa_signed_msg, &rsa_txt)?;
+9NunIM_SCcbdGnSkE3hrxA // 2. Ed25519 sign/verify round-trip
+aINWU4VcCgSnKns_q_2VHg let ed_key = ed25519_from_seed(&[42u8; 32]);
+uUN7kGljaGf0bRkDyq9UuA let ed_txt = ed_key.dkim_txt_value();
+xZpPSna0iTXhN2AIbfX-3w let ed_signer = DkimSigner::new("example.com", "ed1", DkimKey::Ed25519(ed_key));
+f7F-mjyWhMUKULwMlFsddQ let ed_sig_hdr = ed_signer.sign(raw_msg)?;
+FwW1os3dWkdvhNPBoQYzsg let mut ed_signed_msg = format!("{ed_sig_hdr}\r\n").into_bytes();
+71-8Wmr0Gx8-aJaG6-lh6A ed_signed_msg.extend_from_slice(raw_msg);
+ixoYvxDfmZcEAxvOaCYNuQ verify_dkim_msg(&ed_signed_msg, &ed_txt)?;
+-dwpWIuciIevmW3HIfFf5w // 3. SPF zero-IO stepping state machine
+RcWrJbeD-kiN_G6LzWf3Bg let client_ip = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 12));
+y-AkDPUNI5YJROfjxMD6hQ let mut spf = SpfEval::new(client_ip, "example.com");
+kk1WB6pXTIJCDzFpLSZypA let spf_outcome = loop {
+YBWc3Auxq-sD2hW2z6qlVw match spf.step() {
+K3SoHQV6TboGSd5UDQaOmg SpfStep::NeedDns { qtype, name } => {
+-PC_ZTPhiBGgPMgtHVrYVQ let answer = match (qtype, name.as_str()) {
+04nZLebJJW8ERckTOCc1Tg (SpfQueryKind::Txt, "example.com") => {
+QUEaVW5b8bQtybJEuu-ChA SpfDnsAnswer::Txt(vec!["v=spf1 ip4:198.51.100.0/24 -all".to_owned()])
+hVskmIbJhzDDn3zxc-TuAg _ => SpfDnsAnswer::NotFound,
+vxDFD8e9tnsS8UMa7VJB6w spf.feed_dns(answer);
+qKUByl4x0j4_gXM_ygTqfg SpfStep::Done(outcome) => break outcome,
+10U1KRRddYW4Cl7hb-teBQ println!("SPF outcome: {spf_outcome:?}");
+58C4CFgkBFrCA06cW-ioQQ // 4. DMARC policy parsing and alignment check
+Sdydm_05t2gthxk1-6_Trw let policy = DmarcPolicy::parse(
+3rX9QKU0JVq85M6YEyGagQ "v=DMARC1; p=reject; sp=quarantine; adkim=r; aspf=s; pct=100; rua=mailto:dmarc@example.com",
+6zA02IB0ID9QNPBqQN36WA let res = policy.evaluate_default("mail.example.com", &["example.com"], Some("example.com"), true);
+CgboFDpenUGhZkI1-B_clg println!("DMARC result: {res:?}");
+IiaUsE3iirBwE11e74ZaEA Ok(())
+j9puHgaNvpb1sY_XsgqlVw ```

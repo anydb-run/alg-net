@@ -1,0 +1,126 @@
+$sMFtlwlQWhF4cwGgH9abBQ
+jEYokR84L9W9qmU6jOAxHA # mime_stream
+Cn6JcLMrtD8coxgno5hMiA 单遍流式 RFC 5322 与 MIME 解析器、报文构造器与 SMTP 点号透明状态机。
+hkP__I9zsD566jKk-3eb_g 面向邮件接收、索引与投递链路，零正则实现编码词解码、任意字节边界流式解析、附件原始偏移定位、头注入防护与点号加倍去重。
+_GojbSemJblchqyzfyB9cg # 特性
+S4VxNkfSCa_H4w5_cnYAbw 单遍流式有限状态机，支持任意字节分块喂入，输出与整包解析一致
+B1lNyYGQ13Y9_YoJPyLZxw 提取信封字段、循环计数与纯文本摘要，摘要按 UTF-8 字符边界安全截断
+WgCZeXs9MZ-H9zbewM_mxA 精确记录多级 `multipart` 附件在原始字节流中的起止区间，不缓存附件正文
+CfjfJYZ77G9NUEnP71gEgQ 严格拦截超长单头、超总头字节上限与超深嵌套
+67y7V5F-q3xq3W9v6La09Q 零正则 RFC 2047 编码词解码，支持 Base64、Quoted-Printable 与相邻词空白折叠
+OuDiaQKZTAJjqWoRmtrIpQ 规范 RFC 5322 报文构造器，拦截头名与头值中的 CRLF 注入
+5UCS2fDNXi1BzycqaSrCuw 零分配 SMTP RFC 5321 点号加倍与去重状态机，精确返回已消费字节数
+d43qQInY_dId-WEfcYtS-g # 使用演示
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+4RDnvz2Phk2w9CNKjUVXrQ use mime_stream::{
+xCBp-gBqXfQCAutttUfO0g DotStep, DotStuffer, DotUnstuffer, MailBuilder, MimeParser, ParserCfg, Result, decode_rfc2047,
+id1Oj1WOuisui9rFDYoObA fn main() -> Result<()> {
+MEQuBOClGoapybu6CtaEnQ // 构造规范的 RFC 5322 报文
+YUWTSWfJUML0Hg95gu9QQw let raw = MailBuilder::new()
+z5WWmOAPcD9PeqWpixIRYQ .from("Alice <alice@example.com>")?
+COsSvhZzxItDPgDpYKzXOg .to("Bob <bob@example.com>")?
+7lI-dNLV7VJ78I2cmMSXaw .subject("=?UTF-8?B?5rWL6K+V?= =?UTF-8?Q?_?= =?UTF-8?Q?MIME?=")?
+JnBwYYV34HhffABYkwgo2g .date("Mon, 22 Dec 2026 06:00:00 +0000")?
+gPz4dpro1QazdMe4k5u24g .message_id("<demo-1@example.com>")?
+0OPKrLVaYrHh4bhiTJ6zTA .received("from mail.example.com by mx.example.com; Mon, 22 Dec 2026 06:00:00 +0000")?
+WIKPZPmko7nxlW0qSEGYmg .body_text("Hello, this is a streaming MIME demo.\n.leading dot line\n")
+ymSGehcVxkCwFb6PK2pCEw .finish()?;
+tv-xNn7yK1KCcwIX43j3tg // 按小块流式喂入解析器
+-DWfQVXzaj-_QXCORql-ZQ let mut parser = MimeParser::new(ParserCfg::default());
+IvQEspJ19W5YUN8UEteGvw for chunk in raw.chunks(13) {
+eNm_deyOVBypgsbCCQSA7g parser.feed(chunk)?;
+D_Halpx8v-nS_TJ6z37kKQ let mail = parser.finish()?;
+9kinVTVxfD8OjdzjvFcOnA println!("subject={:?} received={}", mail.subject, mail.received_cnt);
+Wy2a014jYotymojUgGTIdg println!("snippet={:?}", mail.snippet);
+jOOcVq5Wipv8VTzLdAL7ww // 独立解码 RFC 2047 编码词
+dApylIeHkGVYTTwSHoc6LA let decoded = decode_rfc2047("=?UTF-8?B?5L2g5aW9?= =?UTF-8?Q?_Rust?=");
+IJUTyd6PoYx2lIJA_ImAUg println!("decoded={decoded}");
+IPPINkXDZFFyDu7Sg8xSwg // SMTP 点号加倍与去重往返
+gJWiGK0GwCAmfBOGwT9mqw let mut stuffed = Vec::new();
+K6XMN0FJPOvavM-cIC0EiQ let mut stuffer = DotStuffer::new();
+BiRlev1HiuzFYpFw8m2B3w stuffer.push(&raw, &mut stuffed);
+4AZDOS7iRqxFm_P8yTqSEg stuffer.finish(&mut stuffed);
+N28xXETd4OD9ptXyot0U3A let mut restored = Vec::new();
+h1pZS6-FTuT679NsWPH9lg let mut unstuffer = DotUnstuffer::new();
+lMJ9_A1g1khQCQwNwzFxnw let step = unstuffer.push(&stuffed, &mut restored)?;
+ZJs9zqt30SOwnewZmUyBzA assert_eq!(
+N-pEdGLli8PjEnAEhUA8gw step,
+oTOKlH99T512psQat4Srrg DotStep::Done {
+rTlN0S7eCyJk9Y2Zl3Nrdg consumed: stuffed.len()
+_8fJ4bcKacU10nFJUvhoBQ assert_eq!(restored, raw);
+PaJ9xph7NrRg42UtVmonbQ println!("dot_roundtrip_len={}", restored.len());
+IiaUsE3iirBwE11e74ZaEA Ok(())
+j9puHgaNvpb1sY_XsgqlVw ```
+W5RoG9RiPq57Km0_NDO9cQ # 接口说明
+mmFHu0iUQYR4yLleh7xmMA `ParserCfg`：流式解析上限配置，包含 `max_header_line_byte`、`max_header_total_byte`、`max_nest_depth` 与 `max_snippet_byte`
+T-KyUkLPTdq7qjiVIMo7WA `MimeParser`：流式解析状态机，提供 `new`、`feed`、`finish`
+t1YKXacjU2E-5bzNRctvtQ `ParsedMail`：解析结果，包含 `from`、`to_li`、`cc_li`、`subject`、`date`、`message_id`、`in_reply_to`、`auto_submitted`、`received_cnt`、`snippet` 与 `attachment_li`
+atJFnAZ3d-o89PfD9tWs7g `AttachmentMeta`：附件元数据，包含 `part_idx`、`file_name`、`content_type`、`disposition`、`offset` 与 `len`
+bsgC4bkrpiUYjDjowt9HdA `decode_rfc2047`：零正则解码 RFC 2047 编码词，支持 UTF-8、ASCII 与 ISO-8859-1 安全转换
+Reqq04AGGAN77tvkqzOTkw `MailBuilder`：RFC 5322 报文构造器，支持 `from`、`to`、`cc`、`subject`、`date`、`message_id`、`reply_to`、`references`、`received`、`header`、`body_text` 与 `finish`
+Is6GaXuYS0lUUTGIdd6cNA `DotStuffer`：SMTP 点号加倍状态机，提供 `new`、`push`、`finish`
+ZyNoe7Yc7Tou25YBqQk2Xg `DotUnstuffer`：SMTP 点号去重状态机，提供 `new`、`push`，返回 `DotStep` 指示是否结束及已消费字节数
+j7r7Tp0Fw7wbt01aMSv_oQ `Error`：错误枚举，涵盖 `HeaderTooLarge`、`HeaderLineTooLong`、`MaxNestDepth`、`CrlfInjection`、`MalformedHeader`、`MalformedMime` 与 `InvalidDotStream`
+@README.md/en/sMFtlwlQWhF4cwGgH9abBQ
+jEYokR84L9W9qmU6jOAxHA # mime_stream
+Cn6JcLMrtD8coxgno5hMiA Single-pass streaming RFC 5322 and MIME parser, message builder, and SMTP dot-transparency state machine.
+hkP__I9zsD566jKk-3eb_g For email receiving, indexing, and delivery pipelines, it implements zero-regex encoded-word decoding, streaming parsing across arbitrary byte boundaries, raw offset localization for attachments, header-injection protection, and dot-stuffing/de-stuffing.
+_GojbSemJblchqyzfyB9cg # Features
+S4VxNkfSCa_H4w5_cnYAbw Single-pass streaming finite-state machine supports feeding arbitrary byte chunks and produces output consistent with whole-message parsing
+B1lNyYGQ13Y9_YoJPyLZxw Extracts envelope fields, loop counts, and plain-text snippet; snippets are safely truncated at UTF-8 character boundaries
+WgCZeXs9MZ-H9zbewM_mxA Accurately records the start and end offsets of multi-level `multipart` attachments in the raw byte stream without buffering attachment bodies
+CfjfJYZ77G9NUEnP71gEgQ Strictly rejects overly long single headers, total header byte limits exceeded, and excessive nesting depth
+67y7V5F-q3xq3W9v6La09Q Zero-regex RFC 2047 encoded-word decoding, supporting Base64, Quoted-Printable, and whitespace folding between adjacent words
+OuDiaQKZTAJjqWoRmtrIpQ Canonical RFC 5322 message builder that blocks CRLF injection in header names and values
+5UCS2fDNXi1BzycqaSrCuw Zero-allocation SMTP RFC 5321 dot-stuffing and de-stuffing state machine, returning the exact number of bytes consumed
+d43qQInY_dId-WEfcYtS-g # Usage Demo
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+4RDnvz2Phk2w9CNKjUVXrQ use mime_stream::{
+xCBp-gBqXfQCAutttUfO0g DotStep, DotStuffer, DotUnstuffer, MailBuilder, MimeParser, ParserCfg, Result, decode_rfc2047,
+id1Oj1WOuisui9rFDYoObA fn main() -> Result<()> {
+MEQuBOClGoapybu6CtaEnQ // Construct a canonical RFC 5322 message
+YUWTSWfJUML0Hg95gu9QQw let raw = MailBuilder::new()
+z5WWmOAPcD9PeqWpixIRYQ .from("Alice <alice@example.com>")?
+COsSvhZzxItDPgDpYKzXOg .to("Bob <bob@example.com>")?
+7lI-dNLV7VJ78I2cmMSXaw .subject("=?UTF-8?B?5rWL6K+V?= =?UTF-8?Q?_?= =?UTF-8?Q?MIME?=")?
+JnBwYYV34HhffABYkwgo2g .date("Mon, 22 Dec 2026 06:00:00 +0000")?
+gPz4dpro1QazdMe4k5u24g .message_id("<demo-1@example.com>")?
+0OPKrLVaYrHh4bhiTJ6zTA .received("from mail.example.com by mx.example.com; Mon, 22 Dec 2026 06:00:00 +0000")?
+WIKPZPmko7nxlW0qSEGYmg .body_text("Hello, this is a streaming MIME demo.\n.leading dot line\n")
+ymSGehcVxkCwFb6PK2pCEw .finish()?;
+tv-xNn7yK1KCcwIX43j3tg // Feed the parser in small streaming chunks
+-DWfQVXzaj-_QXCORql-ZQ let mut parser = MimeParser::new(ParserCfg::default());
+IvQEspJ19W5YUN8UEteGvw for chunk in raw.chunks(13) {
+eNm_deyOVBypgsbCCQSA7g parser.feed(chunk)?;
+D_Halpx8v-nS_TJ6z37kKQ let mail = parser.finish()?;
+9kinVTVxfD8OjdzjvFcOnA println!("subject={:?} received={}", mail.subject, mail.received_cnt);
+Wy2a014jYotymojUgGTIdg println!("snippet={:?}", mail.snippet);
+jOOcVq5Wipv8VTzLdAL7ww // Independently decode RFC 2047 encoded words
+dApylIeHkGVYTTwSHoc6LA let decoded = decode_rfc2047("=?UTF-8?B?5L2g5aW9?= =?UTF-8?Q?_Rust?=");
+IJUTyd6PoYx2lIJA_ImAUg println!("decoded={decoded}");
+IPPINkXDZFFyDu7Sg8xSwg // SMTP dot-stuffing and de-stuffing round trip
+gJWiGK0GwCAmfBOGwT9mqw let mut stuffed = Vec::new();
+K6XMN0FJPOvavM-cIC0EiQ let mut stuffer = DotStuffer::new();
+BiRlev1HiuzFYpFw8m2B3w stuffer.push(&raw, &mut stuffed);
+4AZDOS7iRqxFm_P8yTqSEg stuffer.finish(&mut stuffed);
+N28xXETd4OD9ptXyot0U3A let mut restored = Vec::new();
+h1pZS6-FTuT679NsWPH9lg let mut unstuffer = DotUnstuffer::new();
+lMJ9_A1g1khQCQwNwzFxnw let step = unstuffer.push(&stuffed, &mut restored)?;
+ZJs9zqt30SOwnewZmUyBzA assert_eq!(
+N-pEdGLli8PjEnAEhUA8gw step,
+oTOKlH99T512psQat4Srrg DotStep::Done {
+rTlN0S7eCyJk9Y2Zl3Nrdg consumed: stuffed.len()
+_8fJ4bcKacU10nFJUvhoBQ assert_eq!(restored, raw);
+PaJ9xph7NrRg42UtVmonbQ println!("dot_roundtrip_len={}", restored.len());
+IiaUsE3iirBwE11e74ZaEA Ok(())
+j9puHgaNvpb1sY_XsgqlVw ```
+W5RoG9RiPq57Km0_NDO9cQ # API Reference
+mmFHu0iUQYR4yLleh7xmMA `ParserCfg`: Streaming parser limit configuration, including `max_header_line_byte`, `max_header_total_byte`, `max_nest_depth`, and `max_snippet_byte`
+T-KyUkLPTdq7qjiVIMo7WA `MimeParser`: Streaming parsing state machine, providing `new`, `feed`, and `finish`
+t1YKXacjU2E-5bzNRctvtQ `ParsedMail`: Parsing result, including `from`, `to_li`, `cc_li`, `subject`, `date`, `message_id`, `in_reply_to`, `auto_submitted`, `received_cnt`, `snippet`, and `attachment_li`
+atJFnAZ3d-o89PfD9tWs7g `AttachmentMeta`: Attachment metadata, including `part_idx`, `file_name`, `content_type`, `disposition`, `offset`, and `len`
+bsgC4bkrpiUYjDjowt9HdA `decode_rfc2047`: Zero-regex RFC 2047 encoded-word decoding, supporting safe conversion for UTF-8, ASCII, and ISO-8859-1
+Reqq04AGGAN77tvkqzOTkw `MailBuilder`: RFC 5322 message builder, supporting `from`, `to`, `cc`, `subject`, `date`, `message_id`, `reply_to`, `references`, `received`, `header`, `body_text`, and `finish`
+Is6GaXuYS0lUUTGIdd6cNA `DotStuffer`: SMTP dot-stuffing state machine, providing `new`, `push`, and `finish`
+ZyNoe7Yc7Tou25YBqQk2Xg `DotUnstuffer`: SMTP dot-destuffing state machine, providing `new` and `push`, returning `DotStep` to indicate whether the end has been reached and the number of bytes consumed
+j7r7Tp0Fw7wbt01aMSv_oQ `Error`: Error enum covering `HeaderTooLarge`, `HeaderLineTooLong`, `MaxNestDepth`, `CrlfInjection`, `MalformedHeader`, `MalformedMime`, and `InvalidDotStream`

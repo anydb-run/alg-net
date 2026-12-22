@@ -1,0 +1,182 @@
+$N44haN3R-ggtUPN8rysObQ
+EP4GsKequNPlf_MUOLixkg # DNS 报文线格式编解码
+i3JIQ_cuH_ker8TbELfhDA `no_std` 环境的 DNS 报文编解码库，依赖 `alloc`，不依赖 `serde` 与正则表达式。覆盖消息头、问题段、资源记录、域名压缩、超长文本分段与 TCP 长度前缀帧，并在解码阶段严格限制压缩指针跳数与方向。
+_GojbSemJblchqyzfyB9cg # 特性
+W2mQmp_mEhnZlwUMu5XIhw 完整支持 `A`、`AAAA`、`NS`、`CNAME`、`PTR`、`MX`、`TXT`、`SOA`、`SRV`、`TLSA`、`CAA`、`HINFO`、`OPT` 与未知类型 `Raw`
+ciWi6iAOLf7w6bzlshPMgA 域名编码内置固定栈容量压缩表，无需堆上哈希表，且按 RFC 2782 对 `SRV` 目标域名禁用压缩
+FQVkntGC6cxuzaM_tPixQg 域名解码强制压缩指针严格前向回指，拒绝前跳、自引用、环路、超限跳数、超长标签与超长全名
+Topb4ohFnmIzpUcCJXbhKQ 超长 `TXT` 自动按字符段上限拆分编码，解码时无损拼接，直接支撑 RSA-2048 公钥类记录
+WqJ_fhAqja19Foiy70Z_yQ `encode_with_limit` 超限时自动回滚未完整记录，置位 `TC` 标志并更新各段计数
+qqYPUc3fUnyLp2rxF6IiUw 提供 `reverse_owner_key` 倒序小写键与 `normalize_name` 归一化函数，便于有序键值存储与通配符前缀回退
+kdP6lu7jFXexqKxjDwn_rA 提供 `hinfo_rfc8482` 辅助构造与 TCP 长度前缀帧编解码
+BToVobQvOJ2eIicmbQg8UA # 使用
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+Xx0rZbmSciYF19N_5Ji8ew use dns_wire::{
+IAGsk6ONFRvptZZldORrDw CLASS_IN, EDNS_UDP_MAX, EdnsOpt, Header, Message, QType, Question, RCode, RData, ResourceRecord,
+9rrv-nN9eBgvipkXi0vDPQ decode_tcp_frame_len, encode_tcp_frame, hinfo_rfc8482, normalize_name, reverse_owner_key,
+6ORajo7mFD2x2btwOJOihg fn main() -> dns_wire::Result<()> {
+-Yavu7LmpiBtqpyPY1tdnA // 域名归一化与倒序键生成
+6e7qXGo_2OP4TIt3xuu-qg let owner = normalize_name("WWW.Example.COM.")?;
+7Xb6gpWCR9GgjOGTzSRoDw let owner_key = reverse_owner_key("WWW.Example.COM.")?;
+LWtf94eEHlcad-9p3cd_lg println!("normalized: {owner}, key len: {}", owner_key.len());
+go8uTKz1XhN5gm66ykZd8g // 构造响应消息头
+nuzw12ntxTnPJLmlWMJx6g let mut header = Header {
+ZAaHF-oHN4G3fzsvY1FFpQ id: 0x1a2b,
+TKlBh-N3-1aO6wE4cL3oHQ ..Header::default()
+kCoVAQ-w0IFMPlUDzv9uPw header.set_response(true);
+FVM42nWatLi_FgFRr4Jy1w header.set_aa(true);
+Dk0RAMwopIgSGCbllwswOg header.set_rcode(RCode::NoError);
+HZFn9ZJJcDRrODHOMtehYg // 超长 TXT 自动分段编码，附带 RFC 8482 HINFO 与 EDNS0 OPT
+qMrBKWF1nG-DienmCcDjZw let dkim = format!("v=DKIM1; k=rsa; p={}", "A".repeat(382));
+OwhJnB7Qa6qvOgKuRphHWQ let msg = Message {
+8oP5REgsyKUYX6PkIKCKHA header,
+gmSnGQNbIYc2zfDe53s-iw question_li: vec![Question {
+nVr68Qm9LYBzHD2AmoWvyQ name: owner.clone(),
+I7mzuhGWqfBxy1ZZYa_z6g qtype: QType::A.code(),
+3zs_0TzDUocjG4JsiR0XGw qclass: CLASS_IN,
+xGaCkW7Qkbh5y1XAxCzVqw answer_li: vec![
+V8pdMvmIA3La4g5WLfFfGg ResourceRecord {
+nVr68Qm9LYBzHD2AmoWvyQ name: owner.clone(),
+ARAuaN1FIxsD6xGUXnoMIQ rclass: CLASS_IN,
+pQ20tNsBnJjh97KCEguzwA ttl: 300,
+yxJIrPhughBp6905GFQe5A rdata: RData::A([93, 184, 216, 34]),
+V8pdMvmIA3La4g5WLfFfGg ResourceRecord {
+z0lXi0fksojdbNkMTLSm3w name: "default._domainkey.example.com".to_owned(),
+ARAuaN1FIxsD6xGUXnoMIQ rclass: CLASS_IN,
+pQ20tNsBnJjh97KCEguzwA ttl: 300,
+u9xJSRtiyJUFpx3jpvdqRA rdata: RData::Txt(dkim.into_bytes()),
+V8pdMvmIA3La4g5WLfFfGg ResourceRecord {
+7DcF_uEKnfy4TVUhR_Zc5w name: owner,
+ARAuaN1FIxsD6xGUXnoMIQ rclass: CLASS_IN,
+1QvLwBUG9tv3jd7iq2v9Ag ttl: 3600,
+8IuabIilVChn1wjFGG0ptg rdata: hinfo_rfc8482(),
+r0-FurQGjj6Klwafksn0OA authority_li: Vec::new(),
+nfmur-dLr316KLcYD3zv-g additional_li: vec![ResourceRecord::opt(
+Ps-8sNIIDNcBdPmofiLBFg EDNS_UDP_MAX,
+5F0qLxOB7ci7k0Y8cUiaRA 0x0000_8000,
+BsIKa8OeR_cO_djrF6G6Ow vec![EdnsOpt {
+Bqr_IVezzcA2dYPkSYCeKg code: 10,
+uT-ARFI_83kcoXKlz_AJiQ data: vec![1, 2, 3, 4],
+8Pt0AEX0QzRxfC83XYNtbw // 编解码与 TCP 帧封装
+dDpNSHSiKsprjSJ_Qn7M1A let wire = msg.encode()?;
+XhANcWEAuC3LGxZgxYT9fg let decoded = Message::decode(&wire)?;
+RtQ7AwnFpKyv6-aWaSb8qw assert_eq!(decoded.answer_li.len(), msg.answer_li.len());
+2W1ydPwYQRgapPCzPss0nA assert_eq!(decoded.additional_li, msg.additional_li);
+X2g1krxqSWGPCXwWhl7vug let frame = encode_tcp_frame(&wire)?;
+sUwFIHEAqy14Nqg9hyP3yQ let frame_len = decode_tcp_frame_len(&frame)?;
+DGfl3Em6ZBJxHhUhMwk1jw assert_eq!(frame_len, wire.len());
+Pg_5GzXBMowncCshlLLRGw // 限制报文长度并自动置位 TC
+mKdeBzv1yIYug2LwnbS5kw let limited = msg.encode_with_limit(80)?;
+TEX-IBbHFOHVFTiwq8BFpQ let limited_msg = Message::decode(&limited)?;
+ZPbiGv4eU2qYT4MJqAnBcQ assert!(limited_msg.header.is_tc());
+nLj9tN_FbwL765sEAUEXXg assert!(limited.len() <= 80);
+IiaUsE3iirBwE11e74ZaEA Ok(())
+j9puHgaNvpb1sY_XsgqlVw ```
+W5RoG9RiPq57Km0_NDO9cQ # 接口说明
+dxEfnvqSdV0BSbci9RLbLg # 报文与帧
+gfHcjwBhx9_NmpbfuBZ4Hg `Message::encode`：编码完整 DNS 报文并返回字节数组
+wH4GC_CGkaTDXKzRl5qMeQ `Message::encode_with_limit`：按字节上限编码，超限时回滚当前记录、置位 `TC` 并截断后续记录
+uAXcQtYDFvDYqg9Gmwwsmw `Message::decode`：校验长度、指针安全性、各段记录边界及尾随字节后解码为 `Message`
+5wRM4OxI2UZUAybdZZHluQ `encode_tcp_frame`：附加两字节大端长度前缀，拒绝空报文与超长报文
+qzajZdfVJYJlKn59jd9hAw `decode_tcp_frame_len`：读取两字节大端长度前缀，拒绝截断前缀与零长度
+k-L6fV--w4NlH2AmTsEmzQ `hinfo_rfc8482`：构造 `CPU` 为 `RFC8482`、`OS` 为空的 `HINFO` 记录载荷
+y5Bcwf0oWDJxXknNxxtZlA # 域名与文本
+OTLmX3At4a3VCwreuq7a-w `normalize_name`：校验标签与全名长度，去除单个尾点并转为 ASCII 小写，根域名返回空串
+jcAL0R86wfW2cnqYmdquAw `reverse_owner_key`：按标签倒序输出 ASCII 小写字节并以 `\0` 分隔和结尾，根域名返回空字节数组
+8vhFJX0vv00hkSxIG7fpxw `encode_txt`：将任意长度字节切片拆分为多个长度前缀字符段并写入缓冲区，空输入写入单个零字节
+bdelJY9uamJb4FWDrtlRRA `decode_txt`：读取连续字符段并无损拼接为字节数组
+zZ_eKDTgTr2lQMfAnthQ5g # 常量与类型
+nHrTj-WgjBzJsmrOJ5exJQ 协议常量：`HEADER_LEN`、`EDNS_UDP_MAX`、`MAX_LABEL_LEN`、`MAX_NAME_LEN`、`MAX_PTR_JUMP`、`CLASS_IN` 及消息头标志位 `FLAG_*`
+iJSTd-nZ96hK90MnSBOkvA 枚举类型：`QType`、`RCode`、`RData`、`Error`
+zcEQeE4wmUmRE6POdfw_HA 结构体：`Header`、`Question`、`ResourceRecord`、`EdnsOpt`、`Message`
+@README.md/en/N44haN3R-ggtUPN8rysObQ
+EP4GsKequNPlf_MUOLixkg # DNS Wire-Format Message Encoding and Decoding
+i3JIQ_cuH_ker8TbELfhDA A DNS message encoding/decoding library for `no_std` environments, depending on `alloc` and not on `serde` or regular expressions. It covers message headers, question sections, resource records, domain name compression, splitting of oversized text, and TCP length-prefixed framing, and strictly limits compression pointer hop counts and direction during decoding.
+_GojbSemJblchqyzfyB9cg # Features
+W2mQmp_mEhnZlwUMu5XIhw Full support for `A`, `AAAA`, `NS`, `CNAME`, `PTR`, `MX`, `TXT`, `SOA`, `SRV`, `TLSA`, `CAA`, `HINFO`, `OPT`, and the unknown type `Raw`
+ciWi6iAOLf7w6bzlshPMgA Domain name encoding includes a built-in compression table with fixed stack capacity, requiring no heap hash table, and disables compression for `SRV` target domain names per RFC 2782
+FQVkntGC6cxuzaM_tPixQg Domain name decoding enforces strictly backward-pointing compression pointers, rejecting forward jumps, self-references, loops, excessive hop counts, overly long labels, and overly long full names
+Topb4ohFnmIzpUcCJXbhKQ Oversized `TXT` is automatically split and encoded within the character-string segment limit and losslessly reassembled during decoding, directly supporting records such as RSA-2048 public keys
+WqJ_fhAqja19Foiy70Z_yQ `encode_with_limit` automatically rolls back incomplete records when the limit is exceeded, sets the `TC` flag, and updates section counts
+qqYPUc3fUnyLp2rxF6IiUw Provides the `reverse_owner_key` reverse-order lowercase key and the `normalize_name` normalization function, facilitating ordered key-value storage and wildcard prefix fallback
+kdP6lu7jFXexqKxjDwn_rA Provides the `hinfo_rfc8482` helper constructor and TCP length-prefixed frame encoding/decoding
+BToVobQvOJ2eIicmbQg8UA # Usage
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+Xx0rZbmSciYF19N_5Ji8ew use dns_wire::{
+IAGsk6ONFRvptZZldORrDw CLASS_IN, EDNS_UDP_MAX, EdnsOpt, Header, Message, QType, Question, RCode, RData, ResourceRecord,
+9rrv-nN9eBgvipkXi0vDPQ decode_tcp_frame_len, encode_tcp_frame, hinfo_rfc8482, normalize_name, reverse_owner_key,
+6ORajo7mFD2x2btwOJOihg fn main() -> dns_wire::Result<()> {
+-Yavu7LmpiBtqpyPY1tdnA // Domain name normalization and reverse-order key generation
+6e7qXGo_2OP4TIt3xuu-qg let owner = normalize_name("WWW.Example.COM.")?;
+7Xb6gpWCR9GgjOGTzSRoDw let owner_key = reverse_owner_key("WWW.Example.COM.")?;
+LWtf94eEHlcad-9p3cd_lg println!("normalized: {owner}, key len: {}", owner_key.len());
+go8uTKz1XhN5gm66ykZd8g // Construct response message header
+nuzw12ntxTnPJLmlWMJx6g let mut header = Header {
+ZAaHF-oHN4G3fzsvY1FFpQ id: 0x1a2b,
+TKlBh-N3-1aO6wE4cL3oHQ ..Header::default()
+kCoVAQ-w0IFMPlUDzv9uPw header.set_response(true);
+FVM42nWatLi_FgFRr4Jy1w header.set_aa(true);
+Dk0RAMwopIgSGCbllwswOg header.set_rcode(RCode::NoError);
+HZFn9ZJJcDRrODHOMtehYg // Automatically segment oversized TXT encoding, with RFC 8482 HINFO and EDNS0 OPT
+qMrBKWF1nG-DienmCcDjZw let dkim = format!("v=DKIM1; k=rsa; p={}", "A".repeat(382));
+OwhJnB7Qa6qvOgKuRphHWQ let msg = Message {
+8oP5REgsyKUYX6PkIKCKHA header,
+gmSnGQNbIYc2zfDe53s-iw question_li: vec![Question {
+nVr68Qm9LYBzHD2AmoWvyQ name: owner.clone(),
+I7mzuhGWqfBxy1ZZYa_z6g qtype: QType::A.code(),
+3zs_0TzDUocjG4JsiR0XGw qclass: CLASS_IN,
+xGaCkW7Qkbh5y1XAxCzVqw answer_li: vec![
+V8pdMvmIA3La4g5WLfFfGg ResourceRecord {
+nVr68Qm9LYBzHD2AmoWvyQ name: owner.clone(),
+ARAuaN1FIxsD6xGUXnoMIQ rclass: CLASS_IN,
+pQ20tNsBnJjh97KCEguzwA ttl: 300,
+yxJIrPhughBp6905GFQe5A rdata: RData::A([93, 184, 216, 34]),
+V8pdMvmIA3La4g5WLfFfGg ResourceRecord {
+z0lXi0fksojdbNkMTLSm3w name: "default._domainkey.example.com".to_owned(),
+ARAuaN1FIxsD6xGUXnoMIQ rclass: CLASS_IN,
+pQ20tNsBnJjh97KCEguzwA ttl: 300,
+u9xJSRtiyJUFpx3jpvdqRA rdata: RData::Txt(dkim.into_bytes()),
+V8pdMvmIA3La4g5WLfFfGg ResourceRecord {
+7DcF_uEKnfy4TVUhR_Zc5w name: owner,
+ARAuaN1FIxsD6xGUXnoMIQ rclass: CLASS_IN,
+1QvLwBUG9tv3jd7iq2v9Ag ttl: 3600,
+8IuabIilVChn1wjFGG0ptg rdata: hinfo_rfc8482(),
+r0-FurQGjj6Klwafksn0OA authority_li: Vec::new(),
+nfmur-dLr316KLcYD3zv-g additional_li: vec![ResourceRecord::opt(
+Ps-8sNIIDNcBdPmofiLBFg EDNS_UDP_MAX,
+5F0qLxOB7ci7k0Y8cUiaRA 0x0000_8000,
+BsIKa8OeR_cO_djrF6G6Ow vec![EdnsOpt {
+Bqr_IVezzcA2dYPkSYCeKg code: 10,
+uT-ARFI_83kcoXKlz_AJiQ data: vec![1, 2, 3, 4],
+8Pt0AEX0QzRxfC83XYNtbw // Encoding/decoding and TCP frame encapsulation
+dDpNSHSiKsprjSJ_Qn7M1A let wire = msg.encode()?;
+XhANcWEAuC3LGxZgxYT9fg let decoded = Message::decode(&wire)?;
+RtQ7AwnFpKyv6-aWaSb8qw assert_eq!(decoded.answer_li.len(), msg.answer_li.len());
+2W1ydPwYQRgapPCzPss0nA assert_eq!(decoded.additional_li, msg.additional_li);
+X2g1krxqSWGPCXwWhl7vug let frame = encode_tcp_frame(&wire)?;
+sUwFIHEAqy14Nqg9hyP3yQ let frame_len = decode_tcp_frame_len(&frame)?;
+DGfl3Em6ZBJxHhUhMwk1jw assert_eq!(frame_len, wire.len());
+Pg_5GzXBMowncCshlLLRGw // Limit message length and automatically set TC
+mKdeBzv1yIYug2LwnbS5kw let limited = msg.encode_with_limit(80)?;
+TEX-IBbHFOHVFTiwq8BFpQ let limited_msg = Message::decode(&limited)?;
+ZPbiGv4eU2qYT4MJqAnBcQ assert!(limited_msg.header.is_tc());
+nLj9tN_FbwL765sEAUEXXg assert!(limited.len() <= 80);
+IiaUsE3iirBwE11e74ZaEA Ok(())
+j9puHgaNvpb1sY_XsgqlVw ```
+W5RoG9RiPq57Km0_NDO9cQ # API Description
+dxEfnvqSdV0BSbci9RLbLg # Messages and Frames
+gfHcjwBhx9_NmpbfuBZ4Hg `Message::encode`: Encodes a complete DNS message and returns a byte array
+wH4GC_CGkaTDXKzRl5qMeQ `Message::encode_with_limit`: Encodes within a byte limit; on overflow, rolls back the current record, sets the `TC` flag, and truncates subsequent records
+uAXcQtYDFvDYqg9Gmwwsmw `Message::decode`: Decodes into a `Message` after validating length, pointer safety, per-section record boundaries, and trailing bytes
+5wRM4OxI2UZUAybdZZHluQ `encode_tcp_frame`: Prepends a two-byte big-endian length prefix; rejects empty or oversized messages
+qzajZdfVJYJlKn59jd9hAw `decode_tcp_frame_len`: Reads a two-byte big-endian length prefix; rejects truncated prefixes and zero length
+k-L6fV--w4NlH2AmTsEmzQ `hinfo_rfc8482`: Constructs an `HINFO` record payload with `CPU` set to `RFC8482` and `OS` empty
+y5Bcwf0oWDJxXknNxxtZlA # Domain Names and Text
+OTLmX3At4a3VCwreuq7a-w `normalize_name`: Validates label and full-name lengths, strips a single trailing dot, and converts to ASCII lowercase; returns an empty string for the root name
+jcAL0R86wfW2cnqYmdquAw `reverse_owner_key`: Outputs ASCII lowercase bytes in reverse label order, separated and terminated by `\0`; returns an empty byte array for the root name
+8vhFJX0vv00hkSxIG7fpxw `encode_txt`: Splits an arbitrary-length byte slice into multiple length-prefixed character segments and writes them to the buffer; empty input writes a single zero byte
+bdelJY9uamJb4FWDrtlRRA `decode_txt`: Reads consecutive character segments and losslessly concatenates them into a byte array
+zZ_eKDTgTr2lQMfAnthQ5g # Constants and Types
+nHrTj-WgjBzJsmrOJ5exJQ Protocol constants: `HEADER_LEN`, `EDNS_UDP_MAX`, `MAX_LABEL_LEN`, `MAX_NAME_LEN`, `MAX_PTR_JUMP`, `CLASS_IN`, and message-header flag bits `FLAG_*`
+iJSTd-nZ96hK90MnSBOkvA Enum types: `QType`, `RCode`, `RData`, `Error`
+zcEQeE4wmUmRE6POdfw_HA Structs: `Header`, `Question`, `ResourceRecord`, `EdnsOpt`, `Message`

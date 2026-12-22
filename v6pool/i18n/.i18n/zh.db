@@ -1,0 +1,118 @@
+$8fDx9FXnsEysI7abGNOL7Q
+-LwuPb6zOJnidKbRmSpWrQ # IPv6 /64 前缀池与无状态反向域名编解码
+QSXrMO_otpcwlTx6G1Wgtw `v6pool` 提供 IPv6 `/64` 前缀值类型、保留接口标识避让与确定性派生、`ip6.arpa.` 零分配双向编解码，以及无状态前向确认反向 DNS 主机名编解码。
+jeI4O8ieJBezKIRKjMW9rg 默认关闭 `std` 时仍可在 `no_std` 加 `alloc` 环境中使用。核心编解码不依赖正则与序列化框架，散列统一使用 [ihash](https://atomgit.com/anydb/alg-hash/blob/main/ihash/README.md)。
+BToVobQvOJ2eIicmbQg8UA # 使用
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+SMXo6v8BUyK9AGCgXsI1Hg use core::net::Ipv6Addr;
+IOoNhxiMNkozFTel7aWffw use v6pool::{
+ZR5jsWDEMHdbPLyE-zXgTw IP6_ARPA_MAX_LEN, Prefix64, decode_fcrdns, decode_ip6_arpa, derive_iid, encode_fcrdns,
+eDT0uhczUDyJs58NNhOzMA encode_ip6_arpa, iid_from_seed, is_reserved_iid,
+yB00hC8aJrkCpvjZmwZcGQ fn main() -> v6pool::Result<()> {
+UGX7QNozG4UkcUHnllOBRw // 从地址构造 /64 前缀并清零主机位。
+eMGtICkz34p8Fuqc5xnsgw let prefix = Prefix64::from_ipv6("2001:db8:1:2::99".parse().expect("合法 IPv6 地址"));
+ZJs9zqt30SOwnewZmUyBzA assert_eq!(
+AnNk1LWSjcPW4ho_jFMFZQ prefix.network(),
+RACzhdEfKoSBxOQ4OWHkJw "2001:db8:1:2::".parse::<Ipv6Addr>().expect("合法网段")
+zDmTj63-PNBISBd3Sy57uQ // 确定性派生非保留接口标识。
+JNVAKhyXRYwCfZ_Y7AHVdQ let iid = derive_iid(42, 1);
+wdHGoasALOfW8LtuIE-hMA assert!(!is_reserved_iid(iid));
+nXEYMfEhI5ielTpVHZ4Ozw assert_eq!(iid, derive_iid(42, 1));
+eBzz4o4d1oewzWwrDrdp_w assert!(!is_reserved_iid(iid_from_seed(0)));
+5gBbj8_B0_XDdF5StYT5PQ let addr = prefix.compose(iid);
+VsWhA8Db2HhSnvT7SkwYsA assert!(prefix.contains(addr));
+xWwzf_7bDdA61vd7cGB--A // 在栈缓冲上执行 ip6.arpa. 双向编解码。
+Cb8RCo2D8nh0RIWK8SkPSA let mut buf = [0u8; IP6_ARPA_MAX_LEN];
+U3ZnwGL5TLUYnoqP4UGbpQ let arpa = encode_ip6_arpa(addr, &mut buf);
+jiForognMyCWz6jbMgIFWQ assert_eq!(arpa.len(), IP6_ARPA_MAX_LEN);
+G-N3OEcAQAt3Jqs7GUaJiQ assert_eq!(decode_ip6_arpa(arpa), Some(addr));
+zDlj-V3y-xz7AT3uzIl5dA // 无状态正向与反向主机名双向往返。
+E-Mejkz08IReNpmzyvUM6w let fqdn = encode_fcrdns(iid, "mx1", "example.com")?;
+ZJs9zqt30SOwnewZmUyBzA assert_eq!(
+v4cxOYOme9cCZwbul4XXKw decode_fcrdns(&fqdn, "example.com"),
+Xt9fn27ojlXOm3KZEHk0Sw Some(("mx1".into(), iid))
+vDq-PBRpubCJojQvX1OC9A println!("addr={addr}");
+xpx2E1wRv6Yu27Z_Dkkwlg println!("arpa={arpa}");
+TP-Jr8GUGW2iKYbsBnMk6w println!("fqdn={fqdn}");
+IiaUsE3iirBwE11e74ZaEA Ok(())
+j9puHgaNvpb1sY_XsgqlVw ```
+W5RoG9RiPq57Km0_NDO9cQ # 接口说明
+TaaRQ6RZ7ftt9KTpWX7Axg # Prefix64
+-r-Sr9i_Sp4J510KfhWnBg 保存大端序网络前缀字节，支持构造、包含判断与地址拼接。
+sYi3VGQQE9Hko3gawjGJ-A `from_octets`：从大端序字节数组构造 `/64` 前缀。
+SDhC6V0h8uFxcbOpAw2xaQ `from_ipv6`：截取地址高 64 位并屏蔽主机位。
+QEHkO95Xf-ShRgN_8gQ9xg `octets`：返回前缀字节数组。
+GJnFIqdgpldZyV-xqNi7Lw `network`：返回主机位归零的网段基地址。
+voRKCk4sj4PW57-f0JgLBA `contains`：判断地址是否归属于当前 `/64` 前缀。
+G7OV8mJ7TzV0wI1E3S7I8g `compose`：将前缀与接口标识合成为完整 IPv6 地址。
+UY8bA8vkT6UeRoAkRcyPlw # 保留标识避让与派生
+OMnUnNKgemNLig2P05GS8A `is_reserved_iid`：标记子网路由器任播 `0`、默认网关 `1`、低位全零、RFC 5453 保留段、RFC 2526 子网任播段以及 IANA 以太网 EUI-64 保留段。
+hll1ujaF4CRLvk0cgaioNw `derive_iid`：结合域名编号与代数，通过 `ihash::hash64` 确定性派生非保留接口标识。
+RLu3dCgWszU5ROZkZfbWMA `iid_from_seed`：将任意种子确定性映射到非保留接口标识。
+8Twf2POwgW4GNIGCvmWK5w # ip6.arpa. 反向域名
+jCsvwGWaXSyzTnnpePOIOw `IP6_ARPA_MAX_LEN`：标准小写 `ip6.arpa.` 反向域名的固定字节长度。
+P_F5l_YCXtLGcPaY-okX-Q `encode_ip6_arpa`：在调用方提供的栈缓冲中写入小写反序半字节及 `.ip6.arpa.` 后缀，无堆分配。
+_5z6eG6R-mJVFfbNjWid3Q `decode_ip6_arpa`：大小写不敏感地解析 `ip6.arpa` 域名，允许带或不带单个尾点，拒绝非法字符、非标准半字节数与错误后缀。
+yoOseSXU8ph9BxDQT2mHxw # 无状态主机名编解码
+joLSQTyYyD2qcM8UZYC6PQ 采用 `v6-<16位小写hex>.<host_label>.v6.<root_base>` 格式。
+cj-o9Ei847M3HgiNyyEeyg `encode_fcrdns`：校验标签与根域名的域名规范字符、非空及长度约束，归一化为小写后输出主机名。
+vYYDK-0GQ7YgzK7g0d1RmQ `decode_fcrdns`：大小写不敏感地解析主机名并允许单个尾点，校验根域名与标签后返回小写主机标签与接口标识。
+@README.md/en/8fDx9FXnsEysI7abGNOL7Q
+-LwuPb6zOJnidKbRmSpWrQ # IPv6 /64 Prefix Pool and Stateless Reverse Domain Name Encoding/Decoding
+QSXrMO_otpcwlTx6G1Wgtw `v6pool` provides an IPv6 `/64` prefix value type, reserved interface identifier avoidance and deterministic derivation, zero-allocation bidirectional encoding/decoding for `ip6.arpa.`, and stateless forward-confirmed reverse DNS hostname encoding/decoding.
+jeI4O8ieJBezKIRKjMW9rg Even with `std` disabled by default, it remains usable in `no_std` environments with `alloc`. The core encoding/decoding does not depend on regular expressions or serialization frameworks; hashing uniformly uses [ihash](https://atomgit.com/anydb/alg-hash/blob/main/ihash/README.md).
+BToVobQvOJ2eIicmbQg8UA # Usage
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+SMXo6v8BUyK9AGCgXsI1Hg use core::net::Ipv6Addr;
+IOoNhxiMNkozFTel7aWffw use v6pool::{
+ZR5jsWDEMHdbPLyE-zXgTw IP6_ARPA_MAX_LEN, Prefix64, decode_fcrdns, decode_ip6_arpa, derive_iid, encode_fcrdns,
+eDT0uhczUDyJs58NNhOzMA encode_ip6_arpa, iid_from_seed, is_reserved_iid,
+yB00hC8aJrkCpvjZmwZcGQ fn main() -> v6pool::Result<()> {
+UGX7QNozG4UkcUHnllOBRw // Construct a /64 prefix from an address and zero out the host bits.
+eMGtICkz34p8Fuqc5xnsgw let prefix = Prefix64::from_ipv6("2001:db8:1:2::99".parse().expect("Valid IPv6 address"));
+ZJs9zqt30SOwnewZmUyBzA assert_eq!(
+AnNk1LWSjcPW4ho_jFMFZQ prefix.network(),
+RACzhdEfKoSBxOQ4OWHkJw "2001:db8:1:2::".parse::<Ipv6Addr>().expect("Valid network segment")
+zDmTj63-PNBISBd3Sy57uQ // Deterministically derive a non-reserved interface identifier.
+JNVAKhyXRYwCfZ_Y7AHVdQ let iid = derive_iid(42, 1);
+wdHGoasALOfW8LtuIE-hMA assert!(!is_reserved_iid(iid));
+nXEYMfEhI5ielTpVHZ4Ozw assert_eq!(iid, derive_iid(42, 1));
+eBzz4o4d1oewzWwrDrdp_w assert!(!is_reserved_iid(iid_from_seed(0)));
+5gBbj8_B0_XDdF5StYT5PQ let addr = prefix.compose(iid);
+VsWhA8Db2HhSnvT7SkwYsA assert!(prefix.contains(addr));
+xWwzf_7bDdA61vd7cGB--A // Perform bidirectional ip6.arpa. encoding/decoding on a stack buffer.
+Cb8RCo2D8nh0RIWK8SkPSA let mut buf = [0u8; IP6_ARPA_MAX_LEN];
+U3ZnwGL5TLUYnoqP4UGbpQ let arpa = encode_ip6_arpa(addr, &mut buf);
+jiForognMyCWz6jbMgIFWQ assert_eq!(arpa.len(), IP6_ARPA_MAX_LEN);
+G-N3OEcAQAt3Jqs7GUaJiQ assert_eq!(decode_ip6_arpa(arpa), Some(addr));
+zDlj-V3y-xz7AT3uzIl5dA // Statelessly round-trip between forward and reverse hostnames.
+E-Mejkz08IReNpmzyvUM6w let fqdn = encode_fcrdns(iid, "mx1", "example.com")?;
+ZJs9zqt30SOwnewZmUyBzA assert_eq!(
+v4cxOYOme9cCZwbul4XXKw decode_fcrdns(&fqdn, "example.com"),
+Xt9fn27ojlXOm3KZEHk0Sw Some(("mx1".into(), iid))
+vDq-PBRpubCJojQvX1OC9A println!("addr={addr}");
+xpx2E1wRv6Yu27Z_Dkkwlg println!("arpa={arpa}");
+TP-Jr8GUGW2iKYbsBnMk6w println!("fqdn={fqdn}");
+IiaUsE3iirBwE11e74ZaEA Ok(())
+j9puHgaNvpb1sY_XsgqlVw ```
+W5RoG9RiPq57Km0_NDO9cQ # Interface Description
+TaaRQ6RZ7ftt9KTpWX7Axg # Prefix64
+-r-Sr9i_Sp4J510KfhWnBg Stores network prefix bytes in big-endian order, supporting construction, containment checks, and address composition.
+sYi3VGQQE9Hko3gawjGJ-A `from_octets`: Constructs a `/64` prefix from a big-endian byte array.
+SDhC6V0h8uFxcbOpAw2xaQ `from_ipv6`: Truncates the high 64 bits of an address and masks out the host bits.
+QEHkO95Xf-ShRgN_8gQ9xg `octets`: Returns the prefix as a byte array.
+GJnFIqdgpldZyV-xqNi7Lw `network`: Returns the network base address with host bits zeroed.
+voRKCk4sj4PW57-f0JgLBA `contains`: Determines whether an address belongs to the current `/64` prefix.
+G7OV8mJ7TzV0wI1E3S7I8g `compose`: Combines a prefix and interface identifier into a full IPv6 address.
+UY8bA8vkT6UeRoAkRcyPlw # Reserved Identifier Avoidance and Derivation
+OMnUnNKgemNLig2P05GS8A `is_reserved_iid`: Marks subnet router anycast `0`, default gateway `1`, all-zero low-order bits, RFC 5453 reserved ranges, RFC 2526 subnet anycast ranges, and IANA Ethernet EUI-64 reserved ranges as reserved.
+hll1ujaF4CRLvk0cgaioNw `derive_iid`: Combines a domain name index and an algebraic value to deterministically derive a non-reserved interface identifier via `ihash::hash64`.
+RLu3dCgWszU5ROZkZfbWMA `iid_from_seed`: Deterministically maps any seed to a non-reserved interface identifier.
+8Twf2POwgW4GNIGCvmWK5w # ip6.arpa. Reverse Domain Name
+jCsvwGWaXSyzTnnpePOIOw `IP6_ARPA_MAX_LEN`: The fixed byte length of a standard lowercase `ip6.arpa.` reverse domain name.
+P_F5l_YCXtLGcPaY-okX-Q `encode_ip6_arpa`: Writes lowercase reversed nibbles and the `.ip6.arpa.` suffix into a caller-provided stack buffer, with no heap allocation.
+_5z6eG6R-mJVFfbNjWid3Q `decode_ip6_arpa`: Parses an `ip6.arpa` domain name case-insensitively, allowing an optional single trailing dot, and rejects invalid characters, nonstandard nibble counts, and incorrect suffixes.
+yoOseSXU8ph9BxDQT2mHxw # Stateless Hostname Encoding/Decoding
+joLSQTyYyD2qcM8UZYC6PQ Uses the `v6-<16-digit lowercase hex>.<host_label>.v6.<root_base>` format.
+cj-o9Ei847M3HgiNyyEeyg `encode_fcrdns`: Validates labels and root domain for domain-name-compliant characters, non-emptiness, and length constraints, then normalizes to lowercase and outputs the hostname.
+vYYDK-0GQ7YgzK7g0d1RmQ `decode_fcrdns`: Parses the hostname case-insensitively, allows a single trailing dot, and after validating the root domain and labels, returns the lowercase hostname label and interface identifier.

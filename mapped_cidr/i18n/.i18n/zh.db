@@ -1,0 +1,28 @@
+$PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # 双栈地址的网段匹配
+u4yaXLyOIGmCWrod4je11g `CidrNet` 把映射为 IPv6 的 IPv4 地址和原生 IPv4 地址放在同一地址族里比较。构造时清除主机位，重复检查时只需归一化地址和比较掩码。解析与查询均不分配内存。
+mam74TXYfvXwZ8xNmyZa9A # 用法
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg 用 `parse` 读取带前缀长度的网段，也可以用 `new` 传入地址和前缀长度。映射地址的前缀长度减去 96 后必须落在 IPv4 范围内，否则构造失败。`network` 与 `prefix` 返回归一化结果。
+B89nbI3nnLAuYpkqqLaZOw `contains` 先归一化待查地址，再比较同族网段。因此原生 IPv6 默认网段也不包含映射地址。需要保留原始地址族的协议字段应另行保存原值。
+@README.md/en/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Subnet Matching for Dual-Stack Addresses
+u4yaXLyOIGmCWrod4je11g `CidrNet` places IPv4-mapped IPv6 addresses and native IPv4 addresses in the same address family for comparison. The constructor clears host bits; for repeated membership checks, only address normalization and mask comparison are needed. Neither parsing nor querying allocates memory.
+mam74TXYfvXwZ8xNmyZa9A # Usage
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Use `parse` to read a subnet with a prefix length, or pass an address and prefix length to `new`. For a mapped address, the prefix length minus 96 must fall within the IPv4 range; otherwise construction fails. `network` and `prefix` return normalized results.
+B89nbI3nnLAuYpkqqLaZOw `contains` first normalizes the address being queried, then compares within the same family. Therefore, a native IPv6 default subnet does not contain mapped addresses. Protocol fields that need to preserve the original address family should store the original value separately.

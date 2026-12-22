@@ -1,0 +1,51 @@
+cargo-features = ["panic-immediate-abort"]
+
+[workspace]
+resolver = "3"
+members = [
+  "dns_wire",
+  "drs_kdf",
+  "mail_auth_core",
+  "mapped_cidr",
+  "mime_stream",
+  "v6pool"
+]
+
+[workspace.package]
+edition = "2024"
+license = "MulanPSL-2.0"
+repository = "https://atomgit.com/anydb/alg-net"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+incremental = false
+panic = "immediate-abort"
+overflow-checks = false
+debug = false
+strip = "symbols"
+split-debuginfo = "off"
+
+[profile.bench]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+incremental = false
+# `bench` inherits `release`. Keep the symbol table so `cargo bench` binaries
+# stay profileable (perf, flamegraph).
+strip = "none"
+# Cargo forces `unwind` for bench targets, so the whole bench graph must use it;
+# otherwise build-std compiles two std variants and fails with E0152.
+panic = "unwind"
+
+[profile.dev.package.aes]
+opt-level = 3
+
+# The official NestedText suite contains values nested over 100 levels deep.
+# Unoptimized recursive JSON deserialization needs megabytes of stack for the
+# deepest case and overflows the default test-thread stack, so optimize this
+# dependency in dev builds as well.
+
+[profile.dev.package.sonic-rs]
+opt-level = 3
