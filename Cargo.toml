@@ -41,11 +41,3 @@ panic = "unwind"
 
 [profile.dev.package.aes]
 opt-level = 3
-
-# The official NestedText suite contains values nested over 100 levels deep.
-# Unoptimized recursive JSON deserialization needs megabytes of stack for the
-# deepest case and overflows the default test-thread stack, so optimize this
-# dependency in dev builds as well.
-
-[profile.dev.package.sonic-rs]
-opt-level = 3
