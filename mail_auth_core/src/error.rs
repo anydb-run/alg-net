@@ -44,6 +44,8 @@ pub enum Error {
   DmarcInvalidVersion,
   #[error("invalid DMARC tag value")]
   DmarcInvalidValue,
+  #[error("cryptographic envelope error: {0}")]
+  Crypto(&'static str),
 }
 
 pub type Result<T> = result::Result<T, Error>;

@@ -5,6 +5,7 @@
 mod dkim;
 #[cfg(feature = "verify")]
 mod dmarc;
+mod envelope;
 mod error;
 #[cfg(feature = "verify")]
 mod spf;
@@ -26,6 +27,12 @@ pub use dkim::{
 pub use dmarc::{
   DmarcAlignMode, DmarcPolicy, DmarcPolicyAction, DmarcResult, check_domain_align,
   fallback_org_domain,
+};
+#[cfg(feature = "send")]
+pub use envelope::seal_dkim_secret;
+pub use envelope::{
+  DKIM_AAD_LEN, DKIM_ENVELOPE_OVERHEAD, DKIM_NONCE_LEN, DKIM_TAG_LEN, DkimKeyring, dkim_aad,
+  open_dkim_secret, seal_dkim_secret_with_nonce,
 };
 pub use error::{Error, Result};
 #[cfg(feature = "verify")]
