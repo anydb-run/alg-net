@@ -26,7 +26,8 @@ pub fn encode_ip6_arpa(addr: Ipv6Addr, buf: &mut [u8; IP6_ARPA_MAX_LEN]) -> &str
     chunk[3] = b'.';
   }
   suffix_part.copy_from_slice(ARPA_SUFFIX);
-  str::from_utf8(buf).expect("ip6.arpa buffer contains only ASCII")
+  // SAFETY: `HEX_LOWER`, `b'.'`, and `ARPA_SUFFIX` are strictly ASCII bytes, so `buf` is valid UTF-8.
+  unsafe { str::from_utf8_unchecked(buf) }
 }
 
 /// Decodes a case-insensitive `ip6.arpa` domain name (optional trailing dot).

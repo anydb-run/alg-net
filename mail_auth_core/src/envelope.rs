@@ -250,21 +250,12 @@ fn compute_envelope_tag(
 }
 
 fn ctr_xor(enc_key: &[u8; 32], buf: &mut [u8]) {
-  let mut counter = 0u64;
-  let mut offset = 0usize;
-  while offset < buf.len() {
+  for (idx, chunk) in buf.chunks_mut(DKIM_TAG_LEN).enumerate() {
+    let counter = idx as u64;
     let mut block = hmac_sha256_slices(enc_key, &[CTR_LABEL, &counter.to_be_bytes()]);
-    let take = (buf.len() - offset).min(block.len());
-    for (dst, src) in buf[offset..offset + take]
-      .iter_mut()
-      .zip(block[..take].iter())
-    {
+    for (dst, src) in chunk.iter_mut().zip(block.iter()) {
       *dst ^= *src;
     }
     zeroize_bytes(&mut block);
-    offset += take;
-    counter = counter
-      .checked_add(1)
-      .expect("envelope counter overflow exceeds in-memory buffer limit");
   }
 }
