@@ -24,24 +24,46 @@ impl CidrNet {
     Self::new(network, prefix)
   }
 
-  /// Builds a network, rejecting an out-of-range prefix.
-  pub fn new(network: IpAddr, prefix: u8) -> Option<Self> {
-    if let IpAddr::V6(v6) = network
-      && let Some(v4) = v6.to_ipv4_mapped()
-    {
+  /// Builds a normalized IPv4 network, rejecting `prefix > 32`.
+  #[inline]
+  pub const fn v4(network: Ipv4Addr, prefix: u8) -> Option<Self> {
+    if prefix > 32 {
+      return None;
+    }
+    let masked = Ipv4Addr::from_bits(network.to_bits() & v4_mask(prefix));
+    Some(Self {
+      network: IpAddr::V4(masked),
+      prefix,
+    })
+  }
+
+  /// Builds a normalized IPv6 network, folding IPv4-mapped addresses (`::ffff:0:0/96`) to IPv4.
+  #[inline]
+  pub const fn v6(network: Ipv6Addr, prefix: u8) -> Option<Self> {
+    let bits = network.to_bits();
+    if (bits >> 32) == 0xffff {
       if prefix < 96 {
         return None;
       }
-      return Self::new(IpAddr::V4(v4), prefix - 96);
+      return Self::v4(Ipv4Addr::from_bits(bits as u32), prefix - 96);
     }
-    let network = match network {
-      IpAddr::V4(v4) if prefix <= 32 => IpAddr::V4(Ipv4Addr::from(u32::from(v4) & v4_mask(prefix))),
-      IpAddr::V6(v6) if prefix <= 128 => {
-        IpAddr::V6(Ipv6Addr::from(u128::from(v6) & v6_mask(prefix)))
-      }
-      _ => return None,
-    };
-    Some(Self { network, prefix })
+    if prefix > 128 {
+      return None;
+    }
+    let masked = Ipv6Addr::from_bits(bits & v6_mask(prefix));
+    Some(Self {
+      network: IpAddr::V6(masked),
+      prefix,
+    })
+  }
+
+  /// Builds a network, rejecting an out-of-range prefix.
+  #[inline]
+  pub const fn new(network: IpAddr, prefix: u8) -> Option<Self> {
+    match network {
+      IpAddr::V4(v4) => Self::v4(v4, prefix),
+      IpAddr::V6(v6) => Self::v6(v6, prefix),
+    }
   }
 
   /// Network address with the host bits cleared.
@@ -76,7 +98,7 @@ impl CidrNet {
 
 /// Mask of one IPv4 prefix length.
 #[inline]
-fn v4_mask(prefix: u8) -> u32 {
+const fn v4_mask(prefix: u8) -> u32 {
   if prefix == 0 {
     0
   } else {
@@ -86,7 +108,7 @@ fn v4_mask(prefix: u8) -> u32 {
 
 /// Mask of one IPv6 prefix length.
 #[inline]
-fn v6_mask(prefix: u8) -> u128 {
+const fn v6_mask(prefix: u8) -> u128 {
   if prefix == 0 {
     0
   } else {
