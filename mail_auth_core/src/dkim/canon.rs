@@ -2,6 +2,7 @@
 
 #[cfg(feature = "verify")]
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use ihash::{HashMap, HashMapExt};
 use sha2::{Digest, Sha256};
 
 use crate::dkim::DkimCanon;
@@ -92,7 +93,7 @@ fn trim_cr(line: &[u8]) -> &[u8] {
 
 /// Normalize header field name to lowercase ASCII without allocating extra copies
 /// beyond the returned key string.
-pub(crate) fn lower_ascii_name(name: &[u8]) -> Vec<u8> {
+fn lower_ascii_name(name: &[u8]) -> Vec<u8> {
   let mut out = Vec::with_capacity(name.len());
   for &b in name {
     out.push(b.to_ascii_lowercase());
@@ -102,6 +103,24 @@ pub(crate) fn lower_ascii_name(name: &[u8]) -> Vec<u8> {
     out.pop();
   }
   out
+}
+
+/// Groups message header lines by lowercased ASCII field name, optionally excluding `ARC-Seal`.
+pub(crate) fn build_header_buckets<'a>(
+  header_li: &[RawHeader<'a>],
+  exclude_arc_seal: bool,
+) -> HashMap<Vec<u8>, Vec<&'a [u8]>> {
+  let mut bucket_map: HashMap<Vec<u8>, Vec<&'a [u8]>> = HashMap::new();
+  for hdr in header_li {
+    if exclude_arc_seal && hdr.name.eq_ignore_ascii_case(b"arc-seal") {
+      continue;
+    }
+    bucket_map
+      .entry(lower_ascii_name(hdr.name))
+      .or_default()
+      .push(hdr.line);
+  }
+  bucket_map
 }
 
 /// Streaming body hasher supporting both RFC 6376 `relaxed` and `simple` body
@@ -407,16 +426,4 @@ pub(crate) fn strip_fws(s: &str) -> String {
   s.chars()
     .filter(|c| !matches!(c, ' ' | '\t' | '\r' | '\n'))
     .collect()
-}
-
-#[cfg(feature = "verify")]
-pub(crate) fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut diff = 0u8;
-  for (&x, &y) in a.iter().zip(b.iter()) {
-    diff |= x ^ y;
-  }
-  diff == 0
 }

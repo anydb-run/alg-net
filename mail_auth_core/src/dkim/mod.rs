@@ -20,6 +20,8 @@ use rsa::{
 #[cfg(feature = "send")]
 pub use sign::DkimSigner;
 #[cfg(feature = "verify")]
+pub(crate) use verify::verify_digest_with_key;
+#[cfg(feature = "verify")]
 pub use verify::{
   DEFAULT_MIN_RSA_BITS, DkimPublicKey, DkimSigCheck, DkimSignature, DkimTxtRecord, DkimVerifyOpts,
   verify_dkim_all, verify_dkim_msg, verify_dkim_raw, verify_dkim_signature,

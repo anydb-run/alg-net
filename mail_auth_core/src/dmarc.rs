@@ -3,7 +3,10 @@
 
 use ihash::{HashSet, HashSetExt};
 
-use crate::error::{Error, Result};
+use crate::{
+  ascii::{match_domain_suffix_ascii_ci, strip_prefix_ascii_ci},
+  error::{Error, Result},
+};
 
 /// Maximum DNS TXT queries allowed during an RFC 9989 DMARC tree walk.
 pub const DMARC_MAX_TREE_WALK: usize = 8;
@@ -472,11 +475,7 @@ impl DmarcEval {
           // outside domains (such as `evil.co.uk` when org_domain is `victim.co.uk`) return
           // themselves so they never align!
           let clean = dom.trim().trim_end_matches('.');
-          if clean.eq_ignore_ascii_case(&org_domain) || is_subdomain_of(clean, &org_domain) {
-            &clean[clean.len() - org_domain.len()..]
-          } else {
-            clean
-          }
+          match_domain_suffix_ascii_ci(clean, &org_domain).unwrap_or(clean)
         }
       },
     );
@@ -519,12 +518,6 @@ fn build_tree_candidates(domain: &str) -> Vec<String> {
     out.push(labels[idx..].join("."));
   }
   out
-}
-
-fn is_subdomain_of(candidate: &str, parent: &str) -> bool {
-  candidate.len() > parent.len()
-    && candidate[candidate.len() - parent.len()..].eq_ignore_ascii_case(parent)
-    && candidate.as_bytes()[candidate.len() - parent.len() - 1] == b'.'
 }
 
 /// Lightweight fallback organizational domain extractor returning the last two DNS labels.
@@ -635,10 +628,9 @@ fn parse_uri_li(val: &str) -> Result<Vec<String>> {
       Some((a, s)) => (a, Some(s)),
       None => (uri, None),
     };
-    if addr_part.len() < 7 || !addr_part[..7].eq_ignore_ascii_case("mailto:") {
+    let Some(mailbox) = strip_prefix_ascii_ci(addr_part, "mailto:") else {
       return Err(Error::DmarcInvalidValue);
-    }
-    let mailbox = &addr_part[7..];
+    };
     let (local, dom) = mailbox.split_once('@').ok_or(Error::DmarcInvalidValue)?;
     if local.is_empty() || dom.is_empty() || dom.contains('@') || !dom.contains('.') {
       return Err(Error::DmarcInvalidValue);

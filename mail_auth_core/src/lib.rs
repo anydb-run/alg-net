@@ -5,8 +5,10 @@
 
 #[cfg(any(feature = "send", feature = "verify"))]
 mod arc;
+mod ascii;
 #[cfg(any(feature = "send", feature = "verify"))]
 mod auth_results;
+mod crypto;
 mod dkim;
 #[cfg(feature = "verify")]
 mod dmarc;

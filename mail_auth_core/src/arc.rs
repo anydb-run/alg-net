@@ -3,20 +3,15 @@
 //! Reuses [`crate::dkim`] canonicalization and RSA-2048 / Ed25519 signature primitives
 //! to emit and verify `ARC-Authentication-Results`, `ARC-Message-Signature`, and `ARC-Seal`.
 
-#[cfg(any(feature = "send", feature = "verify"))]
-use std::collections::BTreeMap;
-
 #[cfg(feature = "verify")]
-use ed25519_dalek::{Signature as EdSignature, VerifyingKey};
-#[cfg(feature = "send")]
-use ihash::{HashMap as IHashMap, HashMapExt as _};
+use ihash::{HashSet, HashSetExt};
 #[cfg(any(feature = "send", feature = "verify"))]
 use sha2::{Digest, Sha256};
 
 #[cfg(any(feature = "send", feature = "verify"))]
 use crate::dkim::{
   DkimCanon,
-  canon::{feed_header, lower_ascii_name, split_msg},
+  canon::{build_header_buckets, feed_header, split_msg},
 };
 #[cfg(all(feature = "send", not(feature = "verify")))]
 use crate::error::{Error, Result};
@@ -30,10 +25,11 @@ use crate::{
 };
 #[cfg(feature = "verify")]
 use crate::{
+  crypto::ct_eq,
   dkim::{
-    DkimAlg, DkimPublicKey, DkimTxtRecord, ED25519_SIG_LEN,
-    canon::{ct_eq, decode_b64_fws, hash_body_checked, strip_b_tag_value, strip_fws, trim_fws},
-    rsa_pkcs1v15_sha256_verify,
+    DEFAULT_MIN_RSA_BITS, DkimAlg, DkimTxtRecord,
+    canon::{decode_b64_fws, hash_body_checked, strip_b_tag_value, strip_fws, trim_fws},
+    verify_digest_with_key,
   },
   error::{Error, Result},
 };
@@ -155,7 +151,8 @@ impl ArcSealer {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
 
     let (msg_header_li, body) = split_msg(raw_msg);
-    let mut existing_sets: BTreeMap<u8, [Option<&[u8]>; 3]> = BTreeMap::new();
+    let mut existing_sets: [[Option<&[u8]>; 3]; ARC_MAX_INSTANCE as usize] =
+      [[None; 3]; ARC_MAX_INSTANCE as usize];
     let mut max_i = 0u8;
 
     for hdr in &msg_header_li {
@@ -171,7 +168,7 @@ impl ArcSealer {
       let inst = parse_arc_instance_bytes(hdr.line)
         .ok_or(Error::ArcInvalid("malformed ARC instance tag"))?;
       max_i = max_i.max(inst);
-      let entry = existing_sets.entry(inst).or_insert([None, None, None]);
+      let entry = &mut existing_sets[usize::from(inst - 1)];
       if entry[slot].is_some() {
         return Err(Error::ArcInvalid("duplicate ARC instance header"));
       }
@@ -179,12 +176,9 @@ impl ArcSealer {
     }
 
     // Check continuity if any ARC headers already exist.
-    for inst in 1..=max_i {
-      let Some(triple) = existing_sets.get(&inst) else {
-        return Err(Error::ArcInvalid("gap in existing ARC chain instances"));
-      };
+    for triple in &existing_sets[..usize::from(max_i)] {
       if triple.iter().any(Option::is_none) {
-        return Err(Error::ArcInvalid("incomplete existing ARC set"));
+        return Err(Error::ArcInvalid("incomplete or gapped existing ARC set"));
       }
     }
 
@@ -205,16 +199,7 @@ impl ArcSealer {
     let aar = format!("ARC-Authentication-Results: i={next_i}; {aar_val}");
 
     // 2. ARC-Message-Signature (never covers ARC-Seal).
-    let mut bucket_map: IHashMap<Vec<u8>, Vec<&[u8]>> = IHashMap::new();
-    for hdr in &msg_header_li {
-      if hdr.name.eq_ignore_ascii_case(b"arc-seal") {
-        continue;
-      }
-      bucket_map
-        .entry(lower_ascii_name(hdr.name))
-        .or_default()
-        .push(hdr.line);
-    }
+    let mut bucket_map = build_header_buckets(&msg_header_li, true);
     let mut selected_names = Vec::new();
     let mut selected_lines = Vec::new();
     let mut saw_from = false;
@@ -289,10 +274,7 @@ impl ArcSealer {
     seal_prefix = fold_before_b(&seal_prefix, 78);
 
     let mut seal_hasher = Sha256::new();
-    for inst in 1..=max_i {
-      let triple = existing_sets
-        .get(&inst)
-        .ok_or(Error::ArcInvalid("missing prior ARC set"))?;
+    for triple in &existing_sets[..usize::from(max_i)] {
       for line_opt in triple {
         let line = line_opt.ok_or(Error::ArcInvalid("incomplete prior ARC set"))?;
         feed_header(
@@ -377,9 +359,12 @@ pub fn verify_arc(
   mut resolve_txt: impl FnMut(&str, &str) -> Result<String>,
 ) -> Result<ArcChainStatus> {
   let (msg_header_li, body) = split_msg(raw_msg);
-  let mut aar_map: BTreeMap<u8, &[u8]> = BTreeMap::new();
-  let mut ams_map: BTreeMap<u8, ParsedAms<'_>> = BTreeMap::new();
-  let mut seal_map: BTreeMap<u8, ParsedArcSeal<'_>> = BTreeMap::new();
+  let mut aar_arr: [Option<&[u8]>; ARC_MAX_INSTANCE as usize] = [None; ARC_MAX_INSTANCE as usize];
+  let mut ams_arr: [Option<ParsedAms<'_>>; ARC_MAX_INSTANCE as usize] =
+    std::array::from_fn(|_| None);
+  let mut seal_arr: [Option<ParsedArcSeal<'_>>; ARC_MAX_INSTANCE as usize] =
+    std::array::from_fn(|_| None);
+  let mut max_i = 0u8;
   let mut any_arc = false;
 
   for hdr in &msg_header_li {
@@ -388,9 +373,12 @@ pub fn verify_arc(
       let Some(inst) = parse_arc_instance_bytes(hdr.line) else {
         return Ok(ArcChainStatus::Fail);
       };
-      if aar_map.insert(inst, hdr.line).is_some() {
+      let slot = &mut aar_arr[usize::from(inst - 1)];
+      if slot.is_some() {
         return Ok(ArcChainStatus::Fail);
       }
+      *slot = Some(hdr.line);
+      max_i = max_i.max(inst);
     } else if hdr.name.eq_ignore_ascii_case(b"arc-message-signature") {
       any_arc = true;
       let Ok(line_str) = std::str::from_utf8(hdr.line) else {
@@ -399,9 +387,13 @@ pub fn verify_arc(
       let Ok(parsed) = parse_ams(line_str) else {
         return Ok(ArcChainStatus::Fail);
       };
-      if ams_map.insert(parsed.instance, parsed).is_some() {
+      let inst = parsed.instance;
+      let slot = &mut ams_arr[usize::from(inst - 1)];
+      if slot.is_some() {
         return Ok(ArcChainStatus::Fail);
       }
+      *slot = Some(parsed);
+      max_i = max_i.max(inst);
     } else if hdr.name.eq_ignore_ascii_case(b"arc-seal") {
       any_arc = true;
       let Ok(line_str) = std::str::from_utf8(hdr.line) else {
@@ -410,33 +402,30 @@ pub fn verify_arc(
       let Ok(parsed) = parse_arc_seal(line_str) else {
         return Ok(ArcChainStatus::Fail);
       };
-      if seal_map.insert(parsed.instance, parsed).is_some() {
+      let inst = parsed.instance;
+      let slot = &mut seal_arr[usize::from(inst - 1)];
+      if slot.is_some() {
         return Ok(ArcChainStatus::Fail);
       }
+      *slot = Some(parsed);
+      max_i = max_i.max(inst);
     }
   }
 
   if !any_arc {
     return Ok(ArcChainStatus::None);
   }
-
-  let max_i = seal_map
-    .keys()
-    .copied()
-    .chain(ams_map.keys().copied())
-    .chain(aar_map.keys().copied())
-    .max()
-    .unwrap_or(0);
   if max_i == 0 || max_i > ARC_MAX_INSTANCE {
     return Ok(ArcChainStatus::Fail);
   }
 
   // Every instance `1..=max_i` must have AAR, AMS, and AS, with matching cv= chain.
   for inst in 1..=max_i {
-    if !aar_map.contains_key(&inst) || !ams_map.contains_key(&inst) {
+    let idx = usize::from(inst - 1);
+    if aar_arr[idx].is_none() || ams_arr[idx].is_none() {
       return Ok(ArcChainStatus::Fail);
     }
-    let Some(seal) = seal_map.get(&inst) else {
+    let Some(seal) = seal_arr[idx].as_ref() else {
       return Ok(ArcChainStatus::Fail);
     };
     let expected_cv = if inst == 1 {
@@ -449,62 +438,74 @@ pub fn verify_arc(
     }
   }
 
-  // Verify every ARC-Seal from i=1..=max_i.
+  // Verify every ARC-Seal from i=1..=max_i in a single O(N) incremental SHA-256 pass.
   let mut scratch = Vec::with_capacity(256);
+  let mut seal_hasher = Sha256::new();
   for inst in 1..=max_i {
-    let Some(seal) = seal_map.get(&inst) else {
+    let idx = usize::from(inst - 1);
+    let (Some(aar_j), Some(ams_j), Some(seal)) =
+      (aar_arr[idx], ams_arr[idx].as_ref(), seal_arr[idx].as_ref())
+    else {
       return Ok(ArcChainStatus::Fail);
     };
-    let mut hasher = Sha256::new();
-    for j in 1..=inst {
-      let (Some(aar_j), Some(ams_j), Some(as_j)) =
-        (aar_map.get(&j), ams_map.get(&j), seal_map.get(&j))
-      else {
-        return Ok(ArcChainStatus::Fail);
-      };
-      feed_header(&mut hasher, aar_j, DkimCanon::Relaxed, &mut scratch, true);
-      feed_header(
-        &mut hasher,
-        ams_j.raw_line.as_bytes(),
-        DkimCanon::Relaxed,
-        &mut scratch,
-        true,
-      );
-      if j < inst {
-        feed_header(
-          &mut hasher,
-          as_j.raw_line.as_bytes(),
-          DkimCanon::Relaxed,
-          &mut scratch,
-          true,
-        );
-      } else {
-        let Ok(stripped) = strip_b_tag_value(as_j.raw_line) else {
-          return Ok(ArcChainStatus::Fail);
-        };
-        feed_header(
-          &mut hasher,
-          stripped.as_bytes(),
-          DkimCanon::Relaxed,
-          &mut scratch,
-          false,
-        );
-      }
-    }
-    let digest: [u8; 32] = hasher.finalize().into();
+    feed_header(
+      &mut seal_hasher,
+      aar_j,
+      DkimCanon::Relaxed,
+      &mut scratch,
+      true,
+    );
+    feed_header(
+      &mut seal_hasher,
+      ams_j.raw_line.as_bytes(),
+      DkimCanon::Relaxed,
+      &mut scratch,
+      true,
+    );
+
+    let mut cur_hasher = seal_hasher.clone();
+    let Ok(stripped) = strip_b_tag_value(seal.raw_line) else {
+      return Ok(ArcChainStatus::Fail);
+    };
+    feed_header(
+      &mut cur_hasher,
+      stripped.as_bytes(),
+      DkimCanon::Relaxed,
+      &mut scratch,
+      false,
+    );
+    let digest: [u8; 32] = cur_hasher.finalize().into();
     let Ok(txt) = resolve_txt(seal.domain, seal.selector) else {
       return Ok(ArcChainStatus::Fail);
     };
     let Ok(rec) = DkimTxtRecord::parse_txt(&txt) else {
       return Ok(ArcChainStatus::Fail);
     };
-    if verify_digest_with_key(seal.alg, &rec.pub_key, &digest, &seal.sig).is_err() {
+    if verify_digest_with_key(
+      seal.alg,
+      &rec.pub_key,
+      &digest,
+      &seal.sig,
+      DEFAULT_MIN_RSA_BITS,
+    )
+    .is_err()
+    {
       return Ok(ArcChainStatus::Fail);
+    }
+
+    if inst < max_i {
+      feed_header(
+        &mut seal_hasher,
+        seal.raw_line.as_bytes(),
+        DkimCanon::Relaxed,
+        &mut scratch,
+        true,
+      );
     }
   }
 
   // Verify the latest ARC-Message-Signature (i = max_i).
-  let Some(latest_ams) = ams_map.get(&max_i) else {
+  let Some(latest_ams) = ams_arr[usize::from(max_i - 1)].as_ref() else {
     return Ok(ArcChainStatus::Fail);
   };
   let Ok(computed_bh) = hash_body_checked(body, latest_ams.body_canon, None, false) else {
@@ -513,16 +514,7 @@ pub fn verify_arc(
   if !ct_eq(&computed_bh, &latest_ams.body_hash) {
     return Ok(ArcChainStatus::Fail);
   }
-  let mut bucket_map = std::collections::BTreeMap::<Vec<u8>, Vec<&[u8]>>::new();
-  for hdr in &msg_header_li {
-    if hdr.name.eq_ignore_ascii_case(b"arc-seal") {
-      continue;
-    }
-    bucket_map
-      .entry(lower_ascii_name(hdr.name))
-      .or_default()
-      .push(hdr.line);
-  }
+  let mut bucket_map = build_header_buckets(&msg_header_li, true);
   let mut ams_hasher = Sha256::new();
   for name in &latest_ams.header_li {
     if let Some(lines) = bucket_map.get_mut(name.as_bytes())
@@ -554,50 +546,80 @@ pub fn verify_arc(
   let Ok(rec) = DkimTxtRecord::parse_txt(&txt) else {
     return Ok(ArcChainStatus::Fail);
   };
-  if verify_digest_with_key(latest_ams.alg, &rec.pub_key, &ams_digest, &latest_ams.sig).is_err() {
+  if verify_digest_with_key(
+    latest_ams.alg,
+    &rec.pub_key,
+    &ams_digest,
+    &latest_ams.sig,
+    DEFAULT_MIN_RSA_BITS,
+  )
+  .is_err()
+  {
     return Ok(ArcChainStatus::Fail);
   }
 
   Ok(ArcChainStatus::Pass)
 }
 
-#[cfg(feature = "verify")]
-fn verify_digest_with_key(
-  alg: DkimAlg,
-  pub_key: &DkimPublicKey,
-  digest: &[u8; 32],
-  sig: &[u8],
-) -> Result<()> {
-  match (alg, pub_key) {
-    (DkimAlg::Rsa2048Sha256, DkimPublicKey::Rsa { n, e }) => {
-      rsa_pkcs1v15_sha256_verify(n, e, digest, sig)
-    }
-    (DkimAlg::Ed25519Sha256, DkimPublicKey::Ed25519(vk)) => {
-      let arr: [u8; ED25519_SIG_LEN] = sig.try_into().map_err(|_| Error::InvalidSignature)?;
-      let ed_sig = EdSignature::from_bytes(&arr);
-      VerifyingKey::verify_strict(vk, digest, &ed_sig).map_err(|_| Error::SignatureMismatch)
-    }
-    _ => Err(Error::UnsupportedAlg),
-  }
+#[cfg(any(feature = "send", feature = "verify"))]
+fn parse_arc_instance_val(val: &str) -> Option<u8> {
+  let n = val.parse::<u8>().ok()?;
+  (1..=ARC_MAX_INSTANCE).contains(&n).then_some(n)
 }
 
 #[cfg(any(feature = "send", feature = "verify"))]
 fn parse_arc_instance_bytes(line: &[u8]) -> Option<u8> {
   let s = std::str::from_utf8(line).ok()?;
   let (_, val) = s.split_once(':')?;
+  let mut found: Option<u8> = None;
   for part in val.split(';') {
     let trimmed = part.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\r' | '\n'));
     if let Some((k, v)) = trimmed.split_once('=')
       && k.trim().eq_ignore_ascii_case("i")
     {
-      let n = v.trim().parse::<u8>().ok()?;
-      if (1..=ARC_MAX_INSTANCE).contains(&n) {
-        return Some(n);
+      let n = parse_arc_instance_val(v.trim())?;
+      if found.is_some() {
+        return None;
       }
-      return None;
+      found = Some(n);
     }
   }
-  None
+  found
+}
+
+#[cfg(feature = "verify")]
+fn parse_arc_tags<'a>(
+  value: &'a str,
+  malformed_err: &'static str,
+  dup_err: &'static str,
+) -> Result<Vec<(String, &'a str)>> {
+  let mut seen = HashSet::new();
+  let mut tags = Vec::new();
+  for part in value.split(';') {
+    let part = trim_fws(part);
+    if part.is_empty() {
+      continue;
+    }
+    let (k, v) = part
+      .split_once('=')
+      .ok_or(Error::ArcInvalid(malformed_err))?;
+    let key = trim_fws(k).to_ascii_lowercase();
+    if key.is_empty() || !seen.insert(key.clone()) {
+      return Err(Error::ArcInvalid(dup_err));
+    }
+    tags.push((key, trim_fws(v)));
+  }
+  Ok(tags)
+}
+
+#[cfg(feature = "verify")]
+fn is_valid_arc_token(val: &str) -> bool {
+  !val.is_empty()
+    && val.len() <= 255
+    && !val.contains('@')
+    && !val
+      .bytes()
+      .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
 }
 
 #[cfg(feature = "verify")]
@@ -616,30 +638,31 @@ fn parse_arc_seal(input: &str) -> Result<ParsedArcSeal<'_>> {
   let mut selector: Option<&str> = None;
   let mut sig: Option<Vec<u8>> = None;
 
-  for part in value.split(';') {
-    let part = trim_fws(part);
-    if part.is_empty() {
-      continue;
-    }
-    let (k, v) = part
-      .split_once('=')
-      .ok_or(Error::ArcInvalid("malformed tag in ARC-Seal"))?;
-    let key = trim_fws(k).to_ascii_lowercase();
-    let val = trim_fws(v);
+  for (key, val) in parse_arc_tags(
+    value,
+    "malformed tag in ARC-Seal",
+    "duplicate tag in ARC-Seal",
+  )? {
     match key.as_str() {
       "i" => {
-        let n = val
-          .parse::<u8>()
-          .map_err(|_| Error::ArcInvalid("invalid ARC-Seal i="))?;
-        if !(1..=ARC_MAX_INSTANCE).contains(&n) {
-          return Err(Error::ArcInvalid("ARC-Seal i= out of range"));
-        }
-        inst = Some(n);
+        inst = Some(parse_arc_instance_val(val).ok_or(Error::ArcInvalid("invalid ARC-Seal i="))?);
       }
       "a" => alg = Some(DkimAlg::from_tag(val)?),
-      "cv" => cv = ArcChainStatus::from_tag(val),
-      "d" if !val.is_empty() => domain = Some(val),
-      "s" if !val.is_empty() => selector = Some(val),
+      "cv" => {
+        cv = Some(ArcChainStatus::from_tag(val).ok_or(Error::ArcInvalid("invalid ARC-Seal cv="))?);
+      }
+      "d" => {
+        if !is_valid_arc_token(val) {
+          return Err(Error::ArcInvalid("invalid ARC-Seal d="));
+        }
+        domain = Some(val);
+      }
+      "s" => {
+        if !is_valid_arc_token(val) {
+          return Err(Error::ArcInvalid("invalid ARC-Seal s="));
+        }
+        selector = Some(val);
+      }
       "b" => {
         let b = decode_b64_fws(val)?;
         if b.is_empty() {
@@ -647,7 +670,7 @@ fn parse_arc_seal(input: &str) -> Result<ParsedArcSeal<'_>> {
         }
         sig = Some(b);
       }
-      "h" | "bh" => return Err(Error::ArcInvalid("forbidden h=/bh= tag in ARC-Seal")),
+      "h" | "bh" | "l" => return Err(Error::ArcInvalid("forbidden h=/bh=/l= tag in ARC-Seal")),
       _ => {}
     }
   }
@@ -682,25 +705,10 @@ fn parse_ams(input: &str) -> Result<ParsedAms<'_>> {
   let mut body_hash: Option<Vec<u8>> = None;
   let mut sig: Option<Vec<u8>> = None;
 
-  for part in value.split(';') {
-    let part = trim_fws(part);
-    if part.is_empty() {
-      continue;
-    }
-    let (k, v) = part
-      .split_once('=')
-      .ok_or(Error::ArcInvalid("malformed tag in AMS"))?;
-    let key = trim_fws(k).to_ascii_lowercase();
-    let val = trim_fws(v);
+  for (key, val) in parse_arc_tags(value, "malformed tag in AMS", "duplicate tag in AMS")? {
     match key.as_str() {
       "i" => {
-        let n = val
-          .parse::<u8>()
-          .map_err(|_| Error::ArcInvalid("invalid AMS i="))?;
-        if !(1..=ARC_MAX_INSTANCE).contains(&n) {
-          return Err(Error::ArcInvalid("AMS i= out of range"));
-        }
-        inst = Some(n);
+        inst = Some(parse_arc_instance_val(val).ok_or(Error::ArcInvalid("invalid AMS i="))?);
       }
       "a" => alg = Some(DkimAlg::from_tag(val)?),
       "c" => {
@@ -714,16 +722,31 @@ fn parse_ams(input: &str) -> Result<ParsedAms<'_>> {
         hc = h;
         bc = b;
       }
-      "d" if !val.is_empty() => domain = Some(val),
-      "s" if !val.is_empty() => selector = Some(val),
+      "d" => {
+        if !is_valid_arc_token(val) {
+          return Err(Error::ArcInvalid("invalid AMS d="));
+        }
+        domain = Some(val);
+      }
+      "s" => {
+        if !is_valid_arc_token(val) {
+          return Err(Error::ArcInvalid("invalid AMS s="));
+        }
+        selector = Some(val);
+      }
       "h" => {
         let list: Vec<String> = val
           .split(':')
           .map(|h| strip_fws(h).to_ascii_lowercase())
           .filter(|h| !h.is_empty())
           .collect();
-        if list.is_empty() || list.iter().any(|h| h == "arc-seal") {
-          return Err(Error::ArcInvalid("AMS h= empty or covers ARC-Seal"));
+        if list.is_empty()
+          || !list.iter().any(|h| h == "from")
+          || list.iter().any(|h| h == "arc-seal")
+        {
+          return Err(Error::ArcInvalid(
+            "AMS h= empty, missing from, or covers ARC-Seal",
+          ));
         }
         header_li = Some(list);
       }

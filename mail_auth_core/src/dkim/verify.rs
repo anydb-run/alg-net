@@ -1,16 +1,18 @@
 //! Zero-regex DKIM signature parsing and hardened verification (`verify` feature).
 
 use ed25519_dalek::{Signature as EdSignature, VerifyingKey};
-use ihash::{HashMap, HashMapExt, HashSet, HashSetExt};
+use ihash::{HashSet, HashSetExt};
 use num_bigint_dig::BigUint;
 use rsa::{PublicKey, pkcs8::DecodePublicKey, traits::PublicKeyParts};
 use sha2::{Digest, Sha256};
 
 use crate::{
+  ascii::match_domain_suffix_ascii_ci,
+  crypto::ct_eq,
   dkim::{
     DkimAlg, DkimCanon, ED25519_PUB_LEN, ED25519_SIG_LEN,
     canon::{
-      ct_eq, decode_b64_fws, feed_header, hash_body_checked, lower_ascii_name, split_msg,
+      build_header_buckets, decode_b64_fws, feed_header, hash_body_checked, split_msg,
       strip_b_tag_value, strip_fws, trim_fws,
     },
     rsa_pkcs1v15_sha256_verify,
@@ -469,10 +471,7 @@ fn verify_sig_constraints(
     let aligned = if strict_domain {
       idom.eq_ignore_ascii_case(ddom)
     } else {
-      idom.eq_ignore_ascii_case(ddom)
-        || (idom.len() > ddom.len()
-          && idom[idom.len() - ddom.len()..].eq_ignore_ascii_case(ddom)
-          && idom.as_bytes()[idom.len() - ddom.len() - 1] == b'.')
+      match_domain_suffix_ascii_ci(idom, ddom).is_some()
     };
     if !aligned {
       return Err(Error::IdentityMismatch);
@@ -499,13 +498,7 @@ fn verify_dkim_crypto(
     return Err(Error::BodyHashMismatch);
   }
 
-  let mut bucket_map: HashMap<Vec<u8>, Vec<&[u8]>> = HashMap::new();
-  for hdr in &msg_header_li {
-    bucket_map
-      .entry(lower_ascii_name(hdr.name))
-      .or_default()
-      .push(hdr.line);
-  }
+  let mut bucket_map = build_header_buckets(&msg_header_li, false);
 
   let mut hasher = Sha256::new();
   let mut scratch = Vec::with_capacity(256);
@@ -527,21 +520,28 @@ fn verify_dkim_crypto(
   );
   let digest: [u8; 32] = hasher.finalize().into();
 
-  match (sig.alg, pub_key) {
+  verify_digest_with_key(sig.alg, pub_key, &digest, &sig.sig, opts.min_rsa_bits)
+}
+
+/// Verifies a 32-byte SHA-256 signature digest against `pub_key` while enforcing `min_rsa_bits`.
+pub(crate) fn verify_digest_with_key(
+  alg: DkimAlg,
+  pub_key: &DkimPublicKey,
+  digest: &[u8; 32],
+  sig: &[u8],
+  min_rsa_bits: usize,
+) -> Result<()> {
+  match (alg, pub_key) {
     (DkimAlg::Rsa2048Sha256, DkimPublicKey::Rsa { n, e }) => {
-      if n.bits() < opts.min_rsa_bits.max(MIN_RSA_PARSE_BITS) {
+      if n.bits() < min_rsa_bits.max(MIN_RSA_PARSE_BITS) {
         return Err(Error::WeakKey);
       }
-      rsa_pkcs1v15_sha256_verify(n, e, &digest, &sig.sig)
+      rsa_pkcs1v15_sha256_verify(n, e, digest, sig)
     }
     (DkimAlg::Ed25519Sha256, DkimPublicKey::Ed25519(vk)) => {
-      let arr: [u8; ED25519_SIG_LEN] = sig
-        .sig
-        .as_slice()
-        .try_into()
-        .map_err(|_| Error::InvalidSignature)?;
+      let arr: [u8; ED25519_SIG_LEN] = sig.try_into().map_err(|_| Error::InvalidSignature)?;
       let ed_sig = EdSignature::from_bytes(&arr);
-      vk.verify_strict(&digest, &ed_sig)
+      vk.verify_strict(digest, &ed_sig)
         .map_err(|_| Error::SignatureMismatch)
     }
     _ => Err(Error::UnsupportedAlg),

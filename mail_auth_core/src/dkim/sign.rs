@@ -1,14 +1,13 @@
 //! DKIM signer (`send` feature) producing RFC 6376 / RFC 8463 `DKIM-Signature` headers.
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use ihash::{HashMap, HashMapExt};
 use sha2::{Digest, Sha256};
 
 use crate::{
   dkim::{
     DkimCanon, DkimKey,
     canon::{
-      append_folded_b64, feed_header, fold_before_b, hash_body, lower_ascii_name, split_msg,
+      append_folded_b64, build_header_buckets, feed_header, fold_before_b, hash_body, split_msg,
     },
   },
   error::{Error, Result},
@@ -127,14 +126,7 @@ impl DkimSigner {
   /// (without trailing CRLF).
   pub fn sign(&self, raw_msg: &[u8]) -> Result<String> {
     let (msg_header_li, body) = split_msg(raw_msg);
-
-    let mut bucket_map: HashMap<Vec<u8>, Vec<&[u8]>> = HashMap::new();
-    for hdr in &msg_header_li {
-      bucket_map
-        .entry(lower_ascii_name(hdr.name))
-        .or_default()
-        .push(hdr.line);
-    }
+    let mut bucket_map = build_header_buckets(&msg_header_li, false);
 
     // Consume headers bottom-up per RFC 6376 section 5.4.2.
     let mut selected_name_li: Vec<&str> = Vec::with_capacity(self.header_li.len() + 2);

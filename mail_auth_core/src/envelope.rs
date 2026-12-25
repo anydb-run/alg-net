@@ -1,16 +1,12 @@
 //! Authenticated envelope encryption for DKIM private keys using versioned external master keys.
 
-use core::{
-  fmt,
-  hint::black_box,
-  sync::atomic::{Ordering, compiler_fence},
+use core::fmt;
+
+use crate::{
+  crypto::{ct_eq, hmac_sha256_slices, zeroize_bytes},
+  error::{Error, Result},
 };
 
-use sha2::{Digest, Sha256};
-
-use crate::error::{Error, Result};
-
-const SHA256_BLOCK_LEN: usize = 64;
 const ENVELOPE_MAGIC: [u8; 4] = *b"ADK1";
 const ENC_KEY_LABEL: &[u8] = b"anydb/mail/dkim/enc-key/v1";
 const MAC_KEY_LABEL: &[u8] = b"anydb/mail/dkim/mac-key/v1";
@@ -271,47 +267,4 @@ fn ctr_xor(enc_key: &[u8; 32], buf: &mut [u8]) {
       .checked_add(1)
       .expect("envelope counter overflow exceeds in-memory buffer limit");
   }
-}
-
-/// RFC 2104 HMAC-SHA256 computed over concatenated `parts` for a 32-byte key.
-fn hmac_sha256_slices(key: &[u8; 32], parts: &[&[u8]]) -> [u8; 32] {
-  let mut ipad = [0x36u8; SHA256_BLOCK_LEN];
-  let mut opad = [0x5cu8; SHA256_BLOCK_LEN];
-  for (i, &byte) in key.iter().enumerate() {
-    ipad[i] ^= byte;
-    opad[i] ^= byte;
-  }
-
-  let mut inner = Sha256::new();
-  inner.update(ipad);
-  zeroize_bytes(&mut ipad);
-  for part in parts {
-    inner.update(part);
-  }
-  let mut inner_digest = inner.finalize();
-
-  let mut outer = Sha256::new();
-  outer.update(opad);
-  zeroize_bytes(&mut opad);
-  outer.update(inner_digest);
-  zeroize_bytes(&mut inner_digest);
-
-  outer.finalize().into()
-}
-
-fn ct_eq(left: &[u8], right: &[u8]) -> bool {
-  if left.len() != right.len() {
-    return false;
-  }
-  let mut diff = 0u8;
-  for (&a, &b) in left.iter().zip(right.iter()) {
-    diff |= black_box(a ^ b);
-  }
-  black_box(diff) == 0
-}
-
-fn zeroize_bytes(buf: &mut [u8]) {
-  buf.fill(0);
-  compiler_fence(Ordering::SeqCst);
-  black_box(buf);
 }

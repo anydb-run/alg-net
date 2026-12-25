@@ -1,9 +1,11 @@
 //! RFC-style Sender Rewriting Scheme (`SRS0` and `SRS1`) with HMAC-SHA256 tags
 //! and rollover-safe day timestamps.
 
-use sha2::{Digest, Sha256};
-
-use crate::error::{Error, Result};
+use crate::{
+  ascii::strip_prefix_ascii_ci,
+  crypto::{ct_eq_ignore_ascii_case, hmac_sha256_slices},
+  error::{Error, Result},
+};
 
 /// Maximum SMTP local-part length enforced by RFC 5321 §4.5.3.1.1.
 const MAX_LOCAL_PART_LEN: usize = 64;
@@ -65,7 +67,7 @@ impl SrsCodec {
     let srs_domain = normalize_domain(srs_domain)?;
     let (local, domain) = split_addr(orig_sender)?;
 
-    let out_local = if let Some(rest0) = strip_prefix_ignore_ascii_case(local, "SRS0=") {
+    let out_local = if let Some(rest0) = strip_prefix_ascii_ci(local, "SRS0=") {
       // Check basic SRS0 structure (`H=TT=dom=loc`) before embedding into SRS1.
       let mut parts = rest0.splitn(4, '=');
       let (Some(h), Some(tt), Some(d), Some(l)) =
@@ -79,7 +81,7 @@ impl SrsCodec {
       let payload = format!("{domain}={rest0}");
       let tag = compute_tag(&self.primary_secret, &payload);
       format!("SRS1={tag}={domain}=={rest0}")
-    } else if let Some(rest1) = strip_prefix_ignore_ascii_case(local, "SRS1=") {
+    } else if let Some(rest1) = strip_prefix_ascii_ci(local, "SRS1=") {
       // SRS1=<old_hash>=<first_hop>==<srs0_rest>
       let (_, inner_after_hash) = rest1
         .split_once('=')
@@ -123,24 +125,28 @@ impl SrsCodec {
       return Err(Error::SrsInvalid("local part exceeds 64 octets"));
     }
 
-    if let Some(rest1) = strip_prefix_ignore_ascii_case(local, "SRS1=") {
+    if let Some(rest1) = strip_prefix_ascii_ci(local, "SRS1=") {
       let (tag, after_hash) = rest1
         .split_once('=')
         .ok_or(Error::SrsInvalid("malformed SRS1 hash"))?;
       let (first_hop, srs0_rest) = after_hash
         .split_once("==")
         .ok_or(Error::SrsInvalid("malformed SRS1 separator"))?;
-      if first_hop.is_empty() || srs0_rest.is_empty() {
+      let first_hop_clean = normalize_domain(first_hop)?;
+      if srs0_rest.is_empty() {
         return Err(Error::SrsInvalid("empty SRS1 component"));
       }
-      let payload = format!("{}={srs0_rest}", first_hop.to_ascii_lowercase());
-      if !self.verify_tag(tag, &payload) {
+      let payload = format!("{first_hop_clean}={srs0_rest}");
+      if !self.verify_tag(tag, &payload)
+        && (first_hop == first_hop_clean
+          || !self.verify_tag(tag, &format!("{first_hop}={srs0_rest}")))
+      {
         return Err(Error::SrsInvalid("SRS1 HMAC mismatch"));
       }
-      return Ok(Some(format!("SRS0={srs0_rest}@{first_hop}")));
+      return Ok(Some(format!("SRS0={srs0_rest}@{first_hop_clean}")));
     }
 
-    if let Some(rest0) = strip_prefix_ignore_ascii_case(local, "SRS0=") {
+    if let Some(rest0) = strip_prefix_ascii_ci(local, "SRS0=") {
       let mut parts = rest0.splitn(4, '=');
       let (Some(tag), Some(tt), Some(orig_dom), Some(orig_loc)) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -156,8 +162,10 @@ impl SrsCodec {
         return Err(Error::SrsInvalid("expired SRS0 timestamp"));
       }
       let payload = format!("{tt}={orig_dom_clean}={orig_loc}");
-      let payload_raw = format!("{tt}={orig_dom}={orig_loc}");
-      if !self.verify_tag(tag, &payload) && !self.verify_tag(tag, &payload_raw) {
+      if !self.verify_tag(tag, &payload)
+        && (orig_dom == orig_dom_clean
+          || !self.verify_tag(tag, &format!("{tt}={orig_dom}={orig_loc}")))
+      {
         return Err(Error::SrsInvalid("SRS0 HMAC mismatch"));
       }
       return Ok(Some(format!("{orig_loc}@{orig_dom}")));
@@ -211,14 +219,6 @@ fn normalize_domain(dom: &str) -> Result<String> {
   Ok(clean.to_ascii_lowercase())
 }
 
-fn strip_prefix_ignore_ascii_case<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-  if s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
-    Some(&s[prefix.len()..])
-  } else {
-    None
-  }
-}
-
 fn encode_ts(now_unix_sec: u64) -> String {
   let days = ((now_unix_sec / SECS_PER_DAY) % u64::from(TS_MODULUS)) as u16;
   let hi = usize::from((days >> 5) & 0x1f);
@@ -256,9 +256,9 @@ fn is_ts_valid(ts_day: u16, now_unix_sec: u64, max_age_days: u16) -> bool {
   age <= max_age_days || forward <= 1
 }
 
-/// Pure RFC 2104 HMAC-SHA256 truncated to `SRS_HASH_LEN` lowercase/uppercase base32 chars.
+/// Pure RFC 2104 HMAC-SHA256 truncated to `SRS_HASH_LEN` uppercase base32 chars.
 fn compute_tag(secret: &[u8], payload: &str) -> String {
-  let mac = hmac_sha256(secret, payload.as_bytes());
+  let mac = hmac_sha256_slices(secret, &[payload.as_bytes()]);
   // Encode first 5 bytes (40 bits) into 8 base32 chars.
   let val: u64 = (u64::from(mac[0]) << 32)
     | (u64::from(mac[1]) << 24)
@@ -271,44 +271,4 @@ fn compute_tag(secret: &[u8], payload: &str) -> String {
     out.push(BASE32_ALPHABET[idx] as char);
   }
   out
-}
-
-/// RFC 2104 HMAC-SHA256.
-pub(crate) fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
-  const BLOCK: usize = 64;
-  let mut k_block = [0u8; BLOCK];
-  if key.len() > BLOCK {
-    let hashed: [u8; 32] = Sha256::digest(key).into();
-    k_block[..32].copy_from_slice(&hashed);
-  } else {
-    k_block[..key.len()].copy_from_slice(key);
-  }
-
-  let mut ipad = [0x36u8; BLOCK];
-  let mut opad = [0x5cu8; BLOCK];
-  for idx in 0..BLOCK {
-    ipad[idx] ^= k_block[idx];
-    opad[idx] ^= k_block[idx];
-  }
-
-  let mut inner = Sha256::new();
-  inner.update(ipad);
-  inner.update(msg);
-  let inner_digest: [u8; 32] = inner.finalize().into();
-
-  let mut outer = Sha256::new();
-  outer.update(opad);
-  outer.update(inner_digest);
-  outer.finalize().into()
-}
-
-fn ct_eq_ignore_ascii_case(a: &[u8], b: &[u8]) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut diff = 0u8;
-  for (&x, &y) in a.iter().zip(b.iter()) {
-    diff |= x.to_ascii_uppercase() ^ y.to_ascii_uppercase();
-  }
-  diff == 0
 }

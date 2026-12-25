@@ -2,7 +2,10 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-use crate::error::{Error, Result};
+use crate::{
+  ascii::strip_prefix_ascii_ci,
+  error::{Error, Result},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Qualifier {
@@ -65,9 +68,7 @@ pub(crate) fn is_spf_txt(txt: &str) -> bool {
   if txt.eq_ignore_ascii_case("v=spf1") {
     return true;
   }
-  txt.len() > 6
-    && txt[..6].eq_ignore_ascii_case("v=spf1")
-    && matches!(txt.as_bytes()[6], b' ' | b'\t')
+  strip_prefix_ascii_ci(txt, "v=spf1").is_some_and(|rest| rest.starts_with([' ', '\t']))
 }
 
 /// Parses a single `v=spf1` record without regular expressions.
@@ -162,14 +163,14 @@ fn parse_mechanism(raw: &str) -> Result<Mechanism> {
       v4_prefix: 32,
       v6_prefix: 128,
     })
-  } else if raw.len() > 2 && raw[..2].eq_ignore_ascii_case("a/") {
+  } else if strip_prefix_ascii_ci(raw, "a/").is_some() {
     let (v4_prefix, v6_prefix) = parse_dual_cidr(&raw[1..])?;
     Ok(Mechanism::A {
       domain: None,
       v4_prefix,
       v6_prefix,
     })
-  } else if raw.len() > 3 && raw[..3].eq_ignore_ascii_case("mx/") {
+  } else if strip_prefix_ascii_ci(raw, "mx/").is_some() {
     let (v4_prefix, v6_prefix) = parse_dual_cidr(&raw[2..])?;
     Ok(Mechanism::Mx {
       domain: None,
