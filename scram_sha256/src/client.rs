@@ -1,14 +1,16 @@
 //! Client-side SCRAM-SHA-256 and SCRAM-SHA-256-PLUS state machine.
 
 use core::fmt;
+use std::borrow::Cow;
 
 use super::{
-  ChannelBinding, SCRAM_KEY_LEN, SCRAM_MAX_SALT_LEN, SCRAM_RAW_NONCE_LEN, SCRAM_SHA_256,
-  SCRAM_SHA_256_PLUS, ScramError, ScramResult, ServerFirstMessage,
+  ChannelBinding, SCRAM_KEY_LEN, SCRAM_MAX_CLIENT_FIRST_BARE_LEN, SCRAM_MAX_SALT_LEN,
+  SCRAM_MAX_USERNAME_LEN, SCRAM_RAW_NONCE_LEN, SCRAM_SHA_256, SCRAM_SHA_256_PLUS, ScramError,
+  ScramResult, ServerFirstMessage,
   crypto::{
-    base64_decode_array, base64_decode_salt, base64_encode, base64_encode_into, ct_eq,
-    hmac_sha256_parts, pbkdf2_sha256, prepared_password, random_nonce, sha256, valid_cb_name,
-    valid_nonce, wipe_bytes,
+    base64_decode_array, base64_encode, base64_encode_into, ct_eq, hmac_sha256_parts,
+    pbkdf2_sha256, prepared_password, random_nonce, sha256, valid_cb_name, valid_side_nonce,
+    wipe_bytes,
   },
   message::{self, encode_channel_binding_payload},
 };
@@ -88,7 +90,7 @@ impl ClientExchange {
     nonce: &str,
     binding: ChannelBinding<'_>,
   ) -> ScramResult<Self> {
-    if !valid_nonce(nonce) || username.chars().any(char::is_control) {
+    if !valid_side_nonce(nonce) || username.chars().any(char::is_control) {
       return Err(ScramError::BadMessage);
     }
 
@@ -122,8 +124,14 @@ impl ClientExchange {
     let mut client_first_bare = String::with_capacity(8 + username.len() + nonce.len());
     client_first_bare.push_str("n=");
     escape_username(username, &mut client_first_bare);
+    let escaped_len = client_first_bare.len() - 2;
     client_first_bare.push_str(",r=");
     client_first_bare.push_str(nonce);
+    if escaped_len > SCRAM_MAX_USERNAME_LEN
+      || client_first_bare.len() > SCRAM_MAX_CLIENT_FIRST_BARE_LEN
+    {
+      return Err(ScramError::BadMessage);
+    }
 
     Ok(Self {
       username: username.to_owned(),
@@ -157,22 +165,28 @@ impl ClientExchange {
   /// Verifies `server-first-message` and returns `client-final-message`.
   ///
   /// Can only be called once; a repeated call is rejected.
+  ///
+  /// Note: PBKDF2-HMAC-SHA256 up to `SCRAM_MAX_ITERATION` (`1_000_000`) is
+  /// CPU-bound and can block for seconds on a single core; invoke it on a
+  /// blocking worker pool rather than an async event loop.
   pub fn final_message(&mut self, server_first: &str) -> ScramResult<String> {
     if self.used_final {
       return Err(ScramError::BadState);
     }
-    let server = ServerFirstMessage::parse(server_first)?;
+    let mut salt_buf = [0_u8; SCRAM_MAX_SALT_LEN];
+    let (server, salt_len) = ServerFirstMessage::parse_with_salt(server_first, &mut salt_buf)?;
     if !server.nonce.starts_with(&self.nonce) || server.nonce.len() <= self.nonce.len() {
       return Err(ScramError::NonceMismatch);
     }
-    let mut salt_buf = [0_u8; SCRAM_MAX_SALT_LEN];
-    let salt_len = base64_decode_salt(server.salt_base64.as_bytes(), &mut salt_buf)?;
-    let prepared = prepared_password(&self.password);
+    let mut prepared = prepared_password(&self.password);
     let mut salted = pbkdf2_sha256(
       prepared.as_ref(),
       &salt_buf[..salt_len],
       server.iteration_count,
     );
+    if let Cow::Owned(ref mut owned) = prepared {
+      wipe_bytes(owned);
+    }
     let mut client_key = hmac_sha256_parts(&salted, &[&b"Client Key"[..]]);
     let mut stored_key = sha256(&client_key);
     let mut server_key = hmac_sha256_parts(&salted, &[&b"Server Key"[..]]);
@@ -210,6 +224,7 @@ impl ClientExchange {
     let mut out = without_proof;
     out.push_str(",p=");
     base64_encode_into(&proof, &mut out);
+    wipe_bytes(&mut proof);
     Ok(out)
   }
 
@@ -236,7 +251,8 @@ impl ClientExchange {
         Some(pair) => pair,
         None => (rest, ""),
       };
-      if error.is_empty() {
+      if error.is_empty() || error.len() > 256 || !error.bytes().all(|byte| byte.is_ascii_graphic())
+      {
         return Err(ScramError::BadMessage);
       }
       if !extension.is_empty() {

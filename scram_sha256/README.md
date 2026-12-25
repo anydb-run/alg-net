@@ -13,8 +13,10 @@ Pure no-IO RFC 5802 and RFC 7677 `SCRAM-SHA-256` and `SCRAM-SHA-256-PLUS` authen
 - Dual-sided closed state machines: `ClientExchange` and `ServerExchange` enforce RFC 5802 step ordering and burn handshake state on any failure or completion to prevent nonce reuse.
 - Optional channel binding: supports `SCRAM-SHA-256-PLUS` (`tls-server-end-point`, `tls-exporter`, `tls-unique`, or custom binding names) and rejects `y,,` downgrade attempts when the server supports channel binding.
 - PostgreSQL verifier codec: `ServerSecret` parses and renders `SCRAM-SHA-256$<iterations>:<salt>$<stored_key>:<server_key>`, with SASLprep normalization and constant-time key verification via `subtle::ConstantTimeEq`.
-- Zero-copy message parsers: `ClientFirstMessage`, `ServerFirstMessage`, and `ClientFinalMessage` validate positional RFC 5802 attribute ordering, reject `m=` mandatory extensions, and accept optional `k=value` extensions.
+- Zero-copy message parsers: `ClientFirstMessage`, `ServerFirstMessage`, and `ClientFinalMessage` validate positional RFC 5802 attribute ordering, enforce iteration bounds (`SCRAM_MIN_ITERATION` = 4096 to `SCRAM_MAX_ITERATION` = 1,000,000), reject `m=` mandatory extensions, and accept optional `k=value` extensions.
 - Zero internal framework dependencies: built directly on `hmac`, `sha2`, `pbkdf2`, `subtle`, `base64`, `getrandom`, `itoa`, `stringprep`, and `thiserror`.
+
+Note on CPU blocking: PBKDF2-HMAC-SHA256 up to `SCRAM_MAX_ITERATION` (1,000,000) can consume seconds of single-core CPU time; run `ServerSecret::from_password` and `ClientExchange::final_message` on a blocking worker pool instead of an async event loop.
 
 ## Usage
 

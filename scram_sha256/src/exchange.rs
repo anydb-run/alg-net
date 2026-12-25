@@ -3,7 +3,9 @@
 use super::{
   ClientFinalMessage, ClientFirstMessage, Gs2CbindFlag, SCRAM_RAW_NONCE_LEN, ScramError,
   ScramResult, ServerSecret,
-  crypto::{base64_encode, base64_encode_into, ct_eq, random_nonce, valid_cb_name, valid_nonce},
+  crypto::{
+    base64_encode, base64_encode_into, ct_eq, random_nonce, valid_cb_name, valid_side_nonce,
+  },
   message::{build_server_first, encode_channel_binding_payload},
 };
 
@@ -57,7 +59,7 @@ impl<'a> ServerExchange<'a> {
 
   /// Starts a handshake with a caller-supplied nonce text.
   pub fn with_nonce_text(secret: &'a ServerSecret, server_nonce: &str) -> ScramResult<Self> {
-    if !valid_nonce(server_nonce) {
+    if !valid_side_nonce(server_nonce) {
       return Err(ScramError::BadMessage);
     }
     Ok(Self {
@@ -162,10 +164,14 @@ impl<'a> ServerExchange<'a> {
   /// Verifies `client-final-message` and returns `server-final-message`.
   ///
   /// Consumes the handshake state, so a repeated call is rejected instead of
-  /// probing the same nonce again.
+  /// probing the same nonce again. Calling this before `client_first` returns
+  /// [`ScramError::BadState`] without burning `Init`.
   pub fn client_final(&mut self, input: &str) -> ScramResult<String> {
-    // Every failure burns the handshake: a failed exchange must never be
-    // retried against the same server nonce.
+    if !matches!(self.state, ServerState::Sent(_)) {
+      return Err(ScramError::BadState);
+    }
+    // Every failure after `server-first-message` was sent burns the handshake:
+    // a failed exchange must never be retried against the same server nonce.
     let client_final = match ClientFinalMessage::parse(input) {
       Ok(client_final) => client_final,
       Err(err) => {

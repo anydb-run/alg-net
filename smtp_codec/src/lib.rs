@@ -10,6 +10,7 @@ mod addr;
 #[cfg(feature = "auth")]
 mod auth;
 mod cmd;
+mod line;
 mod reply;
 
 pub use addr::{
@@ -18,10 +19,10 @@ pub use addr::{
 };
 #[cfg(feature = "auth")]
 #[cfg_attr(docsrs, doc(cfg(feature = "auth")))]
-pub use auth::{decode_auth_plain, decode_b64_raw};
+pub use auth::{MAX_AUTH_B64_LEN, decode_auth_plain, decode_b64_raw};
 pub use cmd::{
-  MailParamErr, extract_size_param, has_rcpt_params, parse_cmd_line, parse_envelope_addr,
-  parse_mail_params,
+  MAX_CMD_LINE_BYTE, MailParamErr, extract_size_param, has_rcpt_params, parse_cmd_line,
+  parse_cmd_line_with_limit, parse_envelope_addr, parse_mail_params,
 };
 pub use reply::{
   EhloCaps, ehlo_has_starttls, format_reply_line, normalize_deliver_err_code, normalize_perm_code,

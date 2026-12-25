@@ -244,7 +244,7 @@ fn header_auth_malformed_and_skew_errors() -> Void {
     ("x-amz-date", "20250101T000000Z"),
     (
       "authorization",
-      "AWS4-HMAC-SHA256 Credential=AK/20250101/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=",
+      "AWS4-HMAC-SHA256 Credential=AK/20250101/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-date, Signature=",
     ),
   ];
   let p_empty = parse_request(&empty_q, &empty_sig.as_slice())?;
@@ -341,5 +341,218 @@ fn header_auth_malformed_and_skew_errors() -> Void {
     ),
     Err(Error::RequestTimeTooSkewed(_))
   ));
+  OK
+}
+
+#[test]
+fn ar91_02_mandatory_headers_expires_syntax_and_mixed_auth_guards() -> Void {
+  let now_sec = parse_amz_date("20250101T000000Z")?;
+  let empty_q: Vec<(String, String)> = Vec::new();
+
+  // 1. Unsigned x-amz-security-token or x-amz-content-sha256 or x-amz-date must be rejected.
+  let signed = sign_headers(
+    &SignReq {
+      method: "GET",
+      host: "s3.example.test",
+      path: "/",
+      raw_query: "",
+      access_key: AK,
+      secret: SK,
+      region: "us-east-1",
+      service: "s3",
+      body: b"",
+      payload_sha256: None,
+      security_token: None,
+      extra_headers: &[],
+    },
+    now_sec,
+  )?;
+
+  let injected_tok_hdrs = [
+    ("host", "s3.example.test"),
+    ("x-amz-date", signed.amz_date.as_str()),
+    ("x-amz-content-sha256", signed.content_sha256.as_str()),
+    ("x-amz-security-token", "forged-token"),
+    ("authorization", signed.authorization.as_str()),
+  ];
+  let parsed_tok = parse_request(&empty_q, &injected_tok_hdrs.as_slice())?;
+  assert!(matches!(
+    verify_request(
+      &parsed_tok,
+      &CanonicalInput {
+        method: "GET",
+        raw_path: "/",
+        query_pairs: &empty_q,
+        headers: &injected_tok_hdrs.as_slice(),
+        payload_sha256: &signed.content_sha256,
+      },
+      SK,
+      now_sec,
+      Some(900),
+    ),
+    Err(Error::MalformedAuth(_))
+  ));
+
+  // Unsigned x-amz-date (SignedHeaders=host only) rejected.
+  let unsigned_date_auth = format!(
+    "AWS4-HMAC-SHA256 Credential={AK}/20250101/us-east-1/s3/aws4_request, SignedHeaders=host, Signature={}",
+    "0".repeat(64)
+  );
+  let unsigned_date_hdrs = [
+    ("host", "s3.example.test"),
+    ("x-amz-date", "20250101T000000Z"),
+    ("authorization", unsigned_date_auth.as_str()),
+  ];
+  let p_ud = parse_request(&empty_q, &unsigned_date_hdrs.as_slice())?;
+  assert!(matches!(
+    verify_request(
+      &p_ud,
+      &CanonicalInput {
+        method: "GET",
+        raw_path: "/",
+        query_pairs: &empty_q,
+        headers: &unsigned_date_hdrs.as_slice(),
+        payload_sha256: "UNSIGNED-PAYLOAD",
+      },
+      SK,
+      now_sec,
+      Some(900),
+    ),
+    Err(Error::MalformedAuth(_))
+  ));
+
+  // Unsigned x-amz-content-sha256 rejected.
+  let unsigned_csha_auth = format!(
+    "AWS4-HMAC-SHA256 Credential={AK}/20250101/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-date, Signature={}",
+    "0".repeat(64)
+  );
+  let unsigned_csha_hdrs = [
+    ("host", "s3.example.test"),
+    ("x-amz-date", "20250101T000000Z"),
+    ("x-amz-content-sha256", "UNSIGNED-PAYLOAD"),
+    ("authorization", unsigned_csha_auth.as_str()),
+  ];
+  let p_uc = parse_request(&empty_q, &unsigned_csha_hdrs.as_slice())?;
+  assert!(matches!(
+    verify_request(
+      &p_uc,
+      &CanonicalInput {
+        method: "GET",
+        raw_path: "/",
+        query_pairs: &empty_q,
+        headers: &unsigned_csha_hdrs.as_slice(),
+        payload_sha256: "UNSIGNED-PAYLOAD",
+      },
+      SK,
+      now_sec,
+      Some(900),
+    ),
+    Err(Error::MalformedAuth(_))
+  ));
+
+  // Presigned request with injected unsigned x-amz-security-token header rejected.
+  let qs = presign_query(
+    &PresignReq {
+      method: "GET",
+      host: "s3.example.test",
+      path: "/obj",
+      raw_query: "",
+      access_key: AK,
+      secret: SK,
+      region: "us-east-1",
+      service: "s3",
+      payload_sha256: None,
+      security_token: None,
+      extra_headers: &[],
+    },
+    now_sec,
+    300,
+  )?;
+  let q_pairs = split_raw_query(&qs);
+  let presign_injected_tok = [
+    ("host", "s3.example.test"),
+    ("x-amz-security-token", "forged-hdr-token"),
+  ];
+  let p_pt = parse_request(&q_pairs, &presign_injected_tok.as_slice())?;
+  assert!(matches!(
+    verify_request(
+      &p_pt,
+      &CanonicalInput {
+        method: "GET",
+        raw_path: "/obj",
+        query_pairs: &q_pairs,
+        headers: &presign_injected_tok.as_slice(),
+        payload_sha256: "UNSIGNED-PAYLOAD",
+      },
+      SK,
+      now_sec,
+      Some(900),
+    ),
+    Err(Error::MalformedAuth(_))
+  ));
+
+  // 2. Mixing Authorization header and X-Amz-* query params rejected.
+  let mixed_hdrs = [
+    ("host", "s3.example.test"),
+    ("x-amz-date", signed.amz_date.as_str()),
+    ("x-amz-content-sha256", signed.content_sha256.as_str()),
+    ("authorization", signed.authorization.as_str()),
+  ];
+  for mixed_q in [
+    "X-Amz-Signature=deadbeef",
+    "X-Amz-Credential=AK%2F20250101%2Fus-east-1%2Fs3%2Faws4_request",
+    "X-Amz-Algorithm=AWS4-HMAC-SHA256",
+  ] {
+    let mp = split_raw_query(mixed_q);
+    assert!(matches!(
+      parse_request(&mp, &mixed_hdrs.as_slice()),
+      Err(Error::MalformedAuth(_))
+    ));
+  }
+
+  // Partial presign query without Authorization header rejected as MalformedAuth.
+  let partial_q = split_raw_query("X-Amz-Signature=deadbeef");
+  let plain_hdrs = [("host", "s3.example.test")];
+  assert!(matches!(
+    parse_request(&partial_q, &plain_hdrs.as_slice()),
+    Err(Error::MalformedAuth(_))
+  ));
+
+  // 3. X-Amz-Expires rejects signed '+' and leading zero forms.
+  for bad_exp in ["+300", "0300", "0", "-10", "300 "] {
+    let bad_qs = qs.replace("X-Amz-Expires=300", &format!("X-Amz-Expires={bad_exp}"));
+    let bp = split_raw_query(&bad_qs);
+    assert!(matches!(
+      parse_request(&bp, &plain_hdrs.as_slice()),
+      Err(Error::MalformedAuth(_))
+    ));
+  }
+
+  // 4. Authorization header rejects empty comma segments and unknown parameters.
+  for bad_auth in [
+    format!(
+      "AWS4-HMAC-SHA256 Credential={AK}/20250101/us-east-1/s3/aws4_request, , SignedHeaders=host;x-amz-date, Signature={}",
+      "0".repeat(64)
+    ),
+    format!(
+      "AWS4-HMAC-SHA256 Credential={AK}/20250101/us-east-1/s3/aws4_request, EvilParam=1, SignedHeaders=host;x-amz-date, Signature={}",
+      "0".repeat(64)
+    ),
+    format!(
+      "AWS4-HMAC-SHA256 Credential={AK}/20250101/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-date, Signature={},",
+      "0".repeat(64)
+    ),
+  ] {
+    let bh = [
+      ("host", "s3.example.test"),
+      ("x-amz-date", "20250101T000000Z"),
+      ("authorization", bad_auth.as_str()),
+    ];
+    assert!(matches!(
+      parse_request(&empty_q, &bh.as_slice()),
+      Err(Error::MalformedAuth(_))
+    ));
+  }
+
   OK
 }

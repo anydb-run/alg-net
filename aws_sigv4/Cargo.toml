@@ -18,6 +18,7 @@ rustc-args = ["-C", "target-feature=+aes"]
 
 [dependencies]
 base64 = "0.23.1"
+civil_date = { version = "0.1.0", path = "../../codec/civil_date" }
 crc32c_simd = { version = "0.1.0", path = "../../codec/crc32c_simd" }
 crc32fast = "1.5.6"
 hmac = "0.13.0"

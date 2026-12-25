@@ -6,6 +6,7 @@
 
 mod classify;
 mod code;
+mod pattern;
 
 pub use classify::{BounceAction, BounceClass, BounceVerdict, classify_bounce};
 pub use code::{EnhancedCode, parse_enhanced_code};

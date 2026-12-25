@@ -1,6 +1,6 @@
 #![cfg(feature = "auth")]
 
-use smtp_codec::{decode_auth_plain, decode_b64_raw};
+use smtp_codec::{MAX_AUTH_B64_LEN, decode_auth_plain, decode_b64_raw};
 
 #[test]
 fn auth_plain_valid_and_proxy_rejection() {
@@ -33,6 +33,10 @@ fn auth_plain_valid_and_proxy_rejection() {
   assert_eq!(decode_auth_plain("AGFsaWNl"), None);
   assert_eq!(decode_auth_plain("not-valid-base64!!!"), None);
   assert_eq!(decode_auth_plain("   "), None);
+
+  // Oversized base64 input is rejected immediately without unbounded allocation.
+  let huge = "A".repeat(MAX_AUTH_B64_LEN + 4);
+  assert_eq!(decode_auth_plain(&huge), None);
 }
 
 #[test]
@@ -44,4 +48,9 @@ fn b64_raw_decode() {
   assert_eq!(decode_b64_raw(""), None);
   assert_eq!(decode_b64_raw("   \t "), None);
   assert_eq!(decode_b64_raw("***"), None);
+
+  let exact_limit = "A".repeat(MAX_AUTH_B64_LEN);
+  assert_eq!(decode_b64_raw(&exact_limit).map(|v| v.len()), Some(3072));
+  let over_limit = "A".repeat(MAX_AUTH_B64_LEN + 4);
+  assert_eq!(decode_b64_raw(&over_limit), None);
 }

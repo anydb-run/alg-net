@@ -34,14 +34,26 @@ pub const SCRAM_RAW_NONCE_LEN: usize = 18;
 pub const SCRAM_KEY_LEN: usize = 32;
 /// Default PBKDF2 iteration count.
 pub const SCRAM_DEFAULT_ITERATION: u32 = 4_096;
+/// Minimum PBKDF2 iteration count accepted by parsers and key derivation (RFC 7677).
+pub const SCRAM_MIN_ITERATION: u32 = SCRAM_DEFAULT_ITERATION;
 /// Default salt length in bytes.
 pub const SCRAM_SALT_LEN: usize = 16;
 /// Upper bound accepted from a `server-first-message` or verifier.
+///
+/// Note: PBKDF2-HMAC-SHA256 at `SCRAM_MAX_ITERATION` (`1_000_000`) takes
+/// significant CPU time (hundreds of milliseconds to seconds on a single core);
+/// run derivation on a blocking worker pool rather than an async event loop.
 pub const SCRAM_MAX_ITERATION: u32 = 1_000_000;
 /// Upper bound on a SCRAM salt in bytes.
 pub const SCRAM_MAX_SALT_LEN: usize = 1_024;
-/// Upper bound on a SCRAM nonce in bytes.
+/// Upper bound on a combined SCRAM nonce in bytes.
 pub const SCRAM_MAX_NONCE_LEN: usize = 4_096;
+/// Upper bound on a single-side (client or server) SCRAM nonce in bytes.
+pub const SCRAM_MAX_SIDE_NONCE_LEN: usize = SCRAM_MAX_NONCE_LEN / 2;
+/// Upper bound on the SASL-escaped `n=` username in bytes.
+pub const SCRAM_MAX_USERNAME_LEN: usize = 1_024;
+/// Upper bound on `client-first-message-bare` in bytes.
+pub const SCRAM_MAX_CLIENT_FIRST_BARE_LEN: usize = 4_096;
 
 /// Channel binding configuration for `SCRAM-SHA-256` and `SCRAM-SHA-256-PLUS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

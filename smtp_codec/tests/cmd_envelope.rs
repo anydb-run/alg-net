@@ -1,10 +1,10 @@
 use smtp_codec::{
-  MailParamErr, extract_size_param, has_rcpt_params, parse_cmd_line, parse_envelope_addr,
-  parse_mail_params,
+  MAX_CMD_LINE_BYTE, MailParamErr, extract_size_param, has_rcpt_params, parse_cmd_line,
+  parse_cmd_line_with_limit, parse_envelope_addr, parse_mail_params,
 };
 
 #[test]
-fn cmd_line_crlf_injection_and_verbs() {
+fn cmd_line_crlf_injection_limits_and_verbs() {
   assert_eq!(
     parse_cmd_line("mail from:<a@example.test>\r\n"),
     Some((String::from("MAIL"), "from:<a@example.test>"))
@@ -14,12 +14,9 @@ fn cmd_line_crlf_injection_and_verbs() {
     Some((String::from("STARTTLS"), ""))
   );
   assert_eq!(parse_cmd_line("NOOP\r\n"), Some((String::from("NOOP"), "")));
-  assert_eq!(
-    parse_cmd_line("ehlo client.example"),
-    Some((String::from("EHLO"), "client.example"))
-  );
 
-  // Reject bare LF, bare CR, empty lines, and embedded CR/LF smuggling.
+  // Reject missing CRLF, bare LF, bare CR, empty lines, embedded CR/LF, and control chars.
+  assert_eq!(parse_cmd_line("ehlo client.example"), None);
   assert_eq!(parse_cmd_line("\r\n"), None);
   assert_eq!(parse_cmd_line("   \r\n"), None);
   assert_eq!(parse_cmd_line(""), None);
@@ -28,6 +25,26 @@ fn cmd_line_crlf_injection_and_verbs() {
   assert_eq!(parse_cmd_line("NOOP\rEHLO x\r\n"), None);
   assert_eq!(parse_cmd_line("NOOP\nEHLO x\r\n"), None);
   assert_eq!(parse_cmd_line("MAIL FROM:<a@b>\nRCPT TO:<c@d>\r\n"), None);
+  assert_eq!(parse_cmd_line("NOOP \x00\r\n"), None);
+  assert_eq!(parse_cmd_line("NOOP \x07\r\n"), None);
+  assert_eq!(parse_cmd_line("NOOP \x7f\r\n"), None);
+
+  // Reject non-alphabetic or leading-space verbs.
+  assert_eq!(parse_cmd_line("123 arg\r\n"), None);
+  assert_eq!(parse_cmd_line("EH!O arg\r\n"), None);
+  assert_eq!(parse_cmd_line("AUTH_PLAIN\r\n"), None);
+  assert_eq!(parse_cmd_line(" NOOP\r\n"), None);
+
+  // Enforce RFC 5321 §4.5.3.1.4 512-byte limit by default and allow explicit custom limit.
+  assert_eq!(MAX_CMD_LINE_BYTE, 512);
+  let exact_512 = format!("EHLO {}\r\n", "a".repeat(512 - 7));
+  assert_eq!(exact_512.len(), 512);
+  assert!(parse_cmd_line(&exact_512).is_some());
+
+  let over_512 = format!("EHLO {}\r\n", "a".repeat(512 - 6));
+  assert_eq!(over_512.len(), 513);
+  assert_eq!(parse_cmd_line(&over_512), None);
+  assert!(parse_cmd_line_with_limit(&over_512, 1024).is_some());
 }
 
 #[test]
@@ -46,11 +63,23 @@ fn envelope_addr_quotes_postmaster_and_ip_literals() {
     None
   );
   assert_eq!(parse_envelope_addr("TO:<a@b@c.test>", "TO", false), None);
+  assert_eq!(
+    parse_envelope_addr("FROM:<a@b.test>\r\n", "FROM", false),
+    None
+  );
+  assert_eq!(
+    parse_envelope_addr("FROM:\x00<a@b.test>", "FROM", false),
+    None
+  );
 
-  // Quoted local-parts containing '>' and escaped quotes.
+  // Quoted local-parts containing '>' and escaped quotes, rejecting empty ""@domain.
   assert_eq!(
     parse_envelope_addr("FROM:<\"a>b \\\"c\\\" d\"@example.test>", "FROM", false),
     Some(String::from("\"a>b \\\"c\\\" d\"@example.test"))
+  );
+  assert_eq!(
+    parse_envelope_addr("FROM:<\"\"@example.test>", "FROM", false),
+    None
   );
   assert_eq!(
     parse_envelope_addr("FROM:<\"unterminated@example.test>", "FROM", false),
@@ -114,6 +143,20 @@ fn mail_params_size_body_duplicates_and_rcpt_params() {
     Ok(None)
   );
 
+  // Reject CRLF/control smuggling inside MAIL FROM parameters.
+  assert_eq!(
+    parse_mail_params("FROM:<a@b>\r\nSIZE=10", 4096),
+    Err(MailParamErr::BadSyntax)
+  );
+  assert_eq!(
+    parse_mail_params("FROM:<a@b>\tSIZE=10", 4096),
+    Err(MailParamErr::BadSyntax)
+  );
+  assert_eq!(
+    parse_mail_params("FROM:<a@b> SIZE=10\x00", 4096),
+    Err(MailParamErr::BadSyntax)
+  );
+
   // Duplicate SIZE or BODY parameters must be rejected.
   assert_eq!(
     parse_mail_params("FROM:<a@b.test> SIZE=10 SIZE=20", 4096),
@@ -155,6 +198,11 @@ fn mail_params_size_body_duplicates_and_rcpt_params() {
   assert_eq!(extract_size_param("FROM:<a@b.test> SIZE=+10"), None);
   assert_eq!(extract_size_param("FROM:<a@b.test> SIZE=10 SIZE=20"), None);
   assert_eq!(
+    extract_size_param("FROM:<a@b.test> SIZE=10 REQUIRETLS"),
+    None
+  );
+  assert_eq!(extract_size_param("FROM:<a@b.test>\r\nSIZE=10"), None);
+  assert_eq!(
     extract_size_param("FROM:<a@b.test> SIZE=512 BODY=8BITMIME"),
     Some(512)
   );
@@ -162,4 +210,6 @@ fn mail_params_size_body_duplicates_and_rcpt_params() {
   assert!(!has_rcpt_params("TO:<a@b.test>"));
   assert!(!has_rcpt_params("TO:<a@b.test>   "));
   assert!(has_rcpt_params("TO:<a@b.test> NOTIFY=NEVER"));
+  assert!(has_rcpt_params("TO:<a@b"));
+  assert!(has_rcpt_params("TO:<a@b.test>\r\n"));
 }

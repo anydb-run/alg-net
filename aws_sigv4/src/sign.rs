@@ -1,4 +1,3 @@
-use core::fmt::Write as _;
 use std::collections::BTreeMap;
 
 use pg_bytea::encode_hex;
@@ -109,7 +108,15 @@ fn build_canonical_headers_map(
   let mut canonical_hdrs = String::new();
   let mut names: Vec<&str> = Vec::with_capacity(map.len());
   for (k, vals) in &map {
-    let _ = writeln!(canonical_hdrs, "{k}:{}", vals.join(","));
+    canonical_hdrs.push_str(k);
+    canonical_hdrs.push(':');
+    for (idx, val) in vals.iter().enumerate() {
+      if idx > 0 {
+        canonical_hdrs.push(',');
+      }
+      canonical_hdrs.push_str(val);
+    }
+    canonical_hdrs.push('\n');
     names.push(k.as_str());
   }
   let signed_headers = names.join(";");

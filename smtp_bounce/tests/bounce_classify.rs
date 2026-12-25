@@ -107,7 +107,7 @@ fn classify_all_twelve_bounce_classes() {
   assert_eq!(v2_temp.action, BounceAction::Retryable);
   assert!(!v2_temp.permanent);
 
-  // 3. QuotaExceeded
+  // 3. QuotaExceeded (permanent & transient)
   let v3 = record(classify_bounce(
     Some(552),
     None,
@@ -116,6 +116,11 @@ fn classify_all_twelve_bounce_classes() {
   assert_eq!(v3.class, BounceClass::QuotaExceeded);
   assert_eq!(v3.action, BounceAction::PermanentBounce);
   assert!(v3.permanent);
+
+  let v3_temp = classify_bounce(Some(452), Some("4.2.3"), "452 4.2.3 Message too large");
+  assert_eq!(v3_temp.class, BounceClass::QuotaExceeded);
+  assert_eq!(v3_temp.action, BounceAction::Retryable);
+  assert!(!v3_temp.permanent);
 
   // 4. SpamBlock (permanent & transient)
   let v4 = record(classify_bounce(
@@ -173,7 +178,7 @@ fn classify_all_twelve_bounce_classes() {
   assert_eq!(v7.action, BounceAction::Retryable);
   assert!(!v7.permanent);
 
-  // 8. TooManyRecipients
+  // 8. TooManyRecipients (both 4.5.3 and 5.5.3 stay recoverable SplitRecipients)
   let v8 = record(classify_bounce(
     Some(452),
     None,
@@ -182,6 +187,11 @@ fn classify_all_twelve_bounce_classes() {
   assert_eq!(v8.class, BounceClass::TooManyRecipients);
   assert_eq!(v8.action, BounceAction::SplitRecipients);
   assert!(!v8.permanent);
+
+  let v8_553 = classify_bounce(Some(553), Some("5.5.3"), "553 5.5.3 Too many recipients");
+  assert_eq!(v8_553.class, BounceClass::TooManyRecipients);
+  assert_eq!(v8_553.action, BounceAction::SplitRecipients);
+  assert!(!v8_553.permanent);
 
   // 9. RateLimited
   let v9 = record(classify_bounce(
@@ -227,7 +237,92 @@ fn classify_all_twelve_bounce_classes() {
 }
 
 #[test]
-fn precedence_utf8_and_status_edge_cases() {
+fn transient_450_mailbox_unavailable_and_quota_distinction() {
+  // RFC 5321 450 Mailbox unavailable is transient and must not be flagged InvalidRecipient or PermanentBounce.
+  let v420 = classify_bounce(Some(450), Some("4.2.0"), "450 4.2.0 Mailbox unavailable");
+  assert_eq!(v420.class, BounceClass::TransientOther);
+  assert_ne!(v420.action, BounceAction::PermanentBounce);
+  assert_eq!(v420.action, BounceAction::Retryable);
+  assert!(!v420.permanent);
+
+  let v430 = classify_bounce(Some(450), Some("4.3.0"), "450 4.3.0 Mailbox unavailable");
+  assert_eq!(v430.class, BounceClass::TransientOther);
+  assert_eq!(v430.action, BounceAction::Retryable);
+  assert!(!v430.permanent);
+
+  // 550 Mailbox unavailable is permanent InvalidRecipient.
+  let v550 = classify_bounce(Some(550), None, "550 Mailbox unavailable");
+  assert_eq!(v550.class, BounceClass::InvalidRecipient);
+  assert_eq!(v550.action, BounceAction::PermanentBounce);
+  assert!(v550.permanent);
+
+  // Generic sending quota exceeded (without X.2.2 or "mailbox") maps to QuotaExceeded, not MailboxFull.
+  let quota = classify_bounce(Some(550), None, "550 Daily sending quota exceeded");
+  assert_eq!(quota.class, BounceClass::QuotaExceeded);
+  assert_eq!(quota.action, BounceAction::PermanentBounce);
+  assert!(quota.permanent);
+
+  let mailbox = classify_bounce(Some(552), None, "552 User is over quota");
+  assert_eq!(mailbox.class, BounceClass::MailboxFull);
+  assert_eq!(mailbox.action, BounceAction::PermanentBounce);
+  assert!(mailbox.permanent);
+}
+
+#[test]
+fn word_boundary_and_status_range_guards() {
+  // Substrings inside normal words must not trigger short keywords like rbl, rdns, helo, spf, dkim.
+  for diag in [
+    "550 5.6.0 Message garbled in transit",
+    "550 5.6.0 Marble gateway formatting error",
+    "550 5.6.0 Peer cardns.example refused connection",
+    "550 5.6.0 Othello command rejected",
+    "550 5.6.0 Display spfcheck failed",
+    "550 5.6.0 Header mydkim rejected",
+    "550 5.6.0 Discover quota mismatch",
+    "550 5.6.0 Pirate limit reached",
+    "550 5.6.0 Unthrottled relay",
+    "550 5.6.0 Node 192.4.7.28 rejected",
+    "550 5.6.0 Code 4.7.28.1 rejected",
+  ] {
+    let v = classify_bounce(Some(550), None, diag);
+    assert_eq!(v.class, BounceClass::PermanentOther, "diag={diag}");
+    assert_eq!(v.action, BounceAction::PermanentBounce);
+    assert!(v.permanent);
+  }
+
+  // Punctuation-delimited tokens still match word boundaries.
+  assert_eq!(
+    classify_bounce(Some(554), None, "554 rbl=spamhaus.org").class,
+    BounceClass::IpReputation
+  );
+  assert_eq!(
+    classify_bounce(Some(550), None, "550 (rdns) lookup failed").class,
+    BounceClass::RdnsRejected
+  );
+  assert_eq!(
+    classify_bounce(Some(550), None, "550 spf=fail dkim=fail").class,
+    BounceClass::SpamBlock
+  );
+  assert_eq!(
+    classify_bounce(Some(421), None, "421 throttled, greylisting active").class,
+    BounceClass::RateLimited
+  );
+
+  // 2xx success codes bypass failure keyword matching and remain non-permanent.
+  let ok = classify_bounce(Some(250), Some("2.0.0"), "250 2.0.0 OK spf=pass dkim=pass");
+  assert_eq!(ok.class, BounceClass::TransientOther);
+  assert_eq!(ok.action, BounceAction::Retryable);
+  assert!(!ok.permanent);
+  assert!(!ok.throttle);
+
+  // Out-of-range SMTP codes (>= 600) are not treated as 5xx permanent failures.
+  let out_of_range = classify_bounce(Some(600), None, "600 invalid smtp status");
+  assert_eq!(out_of_range.class, BounceClass::TransientOther);
+  assert!(!out_of_range.permanent);
+}
+
+#[test]
+fn precedence_utf8_and_bounded_64kb_scan() {
   // RdnsRejected takes precedence over IpReputation even when "client host rejected" appears.
   let rdns = classify_bounce(
     Some(550),
@@ -254,18 +349,39 @@ fn precedence_utf8_and_status_edge_cases() {
   assert_eq!(smtp_overrides.action, BounceAction::Retryable);
   assert!(!smtp_overrides.permanent);
 
-  // UTF-8 diagnostics mixed with ASCII keywords must match case-insensitively without allocation.
-  let utf8 = classify_bounce(None, None, "投递失败: USER UNKNOWN (账户不存在)");
-  assert_eq!(utf8.class, BounceClass::InvalidRecipient);
-  assert_eq!(utf8.action, BounceAction::PermanentBounce);
-  assert!(utf8.permanent);
+  // UTF-8 diagnostics mixed with ASCII keywords follow status-code-first permanence.
+  let utf8_no_code = classify_bounce(None, None, "投递失败: USER UNKNOWN (账户不存在)");
+  assert_eq!(utf8_no_code.class, BounceClass::InvalidRecipient);
+  assert_eq!(utf8_no_code.action, BounceAction::Retryable);
+  assert!(!utf8_no_code.permanent);
+
+  let utf8_550 = classify_bounce(Some(550), None, "投递失败: USER UNKNOWN (账户不存在)");
+  assert_eq!(utf8_550.class, BounceClass::InvalidRecipient);
+  assert_eq!(utf8_550.action, BounceAction::PermanentBounce);
+  assert!(utf8_550.permanent);
 
   // Invalid explicit enhanced_code falls back to diagnostic parsing.
   let fallback_diag = classify_bounce(Some(553), Some("invalid"), "5.5.3 Too many recipients");
   assert_eq!(fallback_diag.class, BounceClass::TooManyRecipients);
   assert_eq!(fallback_diag.enhanced, Some((5, 5, 3)));
   assert_eq!(fallback_diag.action, BounceAction::SplitRecipients);
-  assert!(fallback_diag.permanent);
+  assert!(!fallback_diag.permanent);
+
+  // 64KB diagnostic payload scans only a bounded prefix (even with multi-byte UTF-8 near the boundary).
+  let mut payload = "garbled marble cardns ".repeat(3000);
+  assert!(payload.len() > 64 * 1024);
+  payload.push_str("5.1.1 user unknown");
+  assert_eq!(parse_enhanced_code(&payload), None);
+  let bounded = classify_bounce(Some(550), None, &payload);
+  assert_eq!(bounded.class, BounceClass::PermanentOther);
+  assert_eq!(bounded.action, BounceAction::PermanentBounce);
+  assert!(bounded.permanent);
+
+  let mut utf8_boundary = "中".repeat(400);
+  utf8_boundary.push_str(&"x".repeat(65_000));
+  let utf8_bounded = classify_bounce(Some(451), None, &utf8_boundary);
+  assert_eq!(utf8_bounded.class, BounceClass::TransientOther);
+  assert!(!utf8_bounded.permanent);
 
   // Stable string identifiers are non-empty.
   for class in BounceClass::ALL {

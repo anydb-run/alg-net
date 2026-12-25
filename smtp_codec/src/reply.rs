@@ -2,6 +2,8 @@
 
 use alloc::{format, string::String, vec::Vec};
 
+use crate::line::strip_strict_line;
+
 /// Capabilities parsed from a remote server's `EHLO` response.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EhloCaps {
@@ -43,9 +45,10 @@ pub fn ehlo_has_starttls(reply_text: &str) -> bool {
 /// Parses one SMTP reply line into `(code, has_more, text)`.
 ///
 /// Continuation lines (`250-...`) return `has_more = true`; final lines
-/// (`250 ...` or `250`) return `has_more = false`.
+/// (`250 ...` or `250`) return `has_more = false`. Rejects bare `\r`, bare `\n`,
+/// embedded line breaks, NUL bytes, and unexpected ASCII control characters.
 pub fn parse_reply_code(line: &str) -> Option<(u16, bool, &str)> {
-  let trimmed = line.trim_end_matches(['\r', '\n']);
+  let trimmed = strip_strict_line(line, false, true)?;
   let byte_li = trimmed.as_bytes();
   if byte_li.len() < 3 {
     return None;

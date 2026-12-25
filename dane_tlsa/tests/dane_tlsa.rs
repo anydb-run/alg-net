@@ -190,6 +190,8 @@ const OTHER_DER_SHA256: [u8; 32] = [
 const VALID_TIME: UnixTime = UnixTime::since_unix_epoch(Duration::from_secs(1_893_456_000));
 // 2020-01-01T00:00:00Z, before notBefore.
 const BEFORE_VALID_TIME: UnixTime = UnixTime::since_unix_epoch(Duration::from_secs(1_577_836_800));
+// 2050-01-01T00:00:00Z, after notAfter.
+const AFTER_VALID_TIME: UnixTime = UnixTime::since_unix_epoch(Duration::from_secs(2_524_608_000));
 
 fn der_tlv(tag: u8, body: &[u8]) -> Vec<u8> {
   let mut out = vec![tag];
@@ -215,6 +217,14 @@ fn der_tlv(tag: u8, body: &[u8]) -> Vec<u8> {
   out
 }
 
+fn wrap_cert(tbs: &[u8], sig_alg: &[u8], sig_val: &[u8], trailing: &[u8]) -> Vec<u8> {
+  let mut cert_body = der_tlv(0x30, tbs);
+  cert_body.extend_from_slice(sig_alg);
+  cert_body.extend_from_slice(sig_val);
+  cert_body.extend_from_slice(trailing);
+  der_tlv(0x30, &cert_body)
+}
+
 fn build_synthetic_v1_cert(spki: &[u8]) -> Vec<u8> {
   let mut tbs = Vec::new();
   tbs.extend_from_slice(&[0x02, 0x01, 0x01]); // serialNumber INTEGER 1 (no [0] v3 version)
@@ -223,10 +233,12 @@ fn build_synthetic_v1_cert(spki: &[u8]) -> Vec<u8> {
   tbs.extend_from_slice(&[0x30, 0x00]); // validity
   tbs.extend_from_slice(&[0x30, 0x00]); // subject Name
   tbs.extend_from_slice(spki);
-  let mut cert_body = der_tlv(0x30, &tbs);
-  cert_body.extend_from_slice(&[0x30, 0x03, 0x06, 0x01, 0x00]); // signatureAlgorithm
-  cert_body.extend_from_slice(&[0x03, 0x02, 0x00, 0x00]); // signatureValue
-  der_tlv(0x30, &cert_body)
+  wrap_cert(
+    &tbs,
+    &[0x30, 0x03, 0x06, 0x01, 0x00],
+    &[0x03, 0x02, 0x00, 0x00],
+    &[],
+  )
 }
 
 #[test]
@@ -268,6 +280,92 @@ fn spki_extraction_x509_v3_v1_and_malformed() {
   // Non-SEQUENCE SPKI must return None.
   let bad_spki = build_synthetic_v1_cert(&[0x04, 0x04, 0xde, 0xad, 0xbe, 0xef]);
   assert_eq!(extract_spki_der(&bad_spki), None);
+
+  // Reject malformed TBSCertificate field tags (serialNumber, signature, issuer, validity, subject, version).
+  let mut valid_v1_tbs = Vec::new();
+  valid_v1_tbs.extend_from_slice(&[0x02, 0x01, 0x01]);
+  valid_v1_tbs.extend_from_slice(&[0x30, 0x00]);
+  valid_v1_tbs.extend_from_slice(&[0x30, 0x00]);
+  valid_v1_tbs.extend_from_slice(&[0x30, 0x00]);
+  valid_v1_tbs.extend_from_slice(&[0x30, 0x00]);
+  valid_v1_tbs.extend_from_slice(LEAF_SPKI);
+
+  let ok_sig_alg = &[0x30, 0x03, 0x06, 0x01, 0x00];
+  let ok_sig_val = &[0x03, 0x02, 0x00, 0x00];
+
+  // Forged serialNumber tag (0x04 OCTET STRING instead of 0x02 INTEGER).
+  let mut bad_serial = valid_v1_tbs.clone();
+  bad_serial[0] = 0x04;
+  assert_eq!(
+    extract_spki_der(&wrap_cert(&bad_serial, ok_sig_alg, ok_sig_val, &[])),
+    None
+  );
+
+  // Forged tags on signature, issuer, validity, subject (0x04 instead of 0x30).
+  for offset in [3usize, 5, 7, 9] {
+    let mut forged = valid_v1_tbs.clone();
+    forged[offset] = 0x04;
+    assert_eq!(
+      extract_spki_der(&wrap_cert(&forged, ok_sig_alg, ok_sig_val, &[])),
+      None
+    );
+  }
+
+  // Malformed [0] version wrapper (non-INTEGER inner tag or trailing TLV inside [0]).
+  let mut bad_ver_inner = vec![0xa0, 0x03, 0x04, 0x01, 0x02];
+  bad_ver_inner.extend_from_slice(&valid_v1_tbs);
+  assert_eq!(
+    extract_spki_der(&wrap_cert(&bad_ver_inner, ok_sig_alg, ok_sig_val, &[])),
+    None
+  );
+
+  let mut bad_ver_extra = vec![0xa0, 0x06, 0x02, 0x01, 0x02, 0x02, 0x01, 0x00];
+  bad_ver_extra.extend_from_slice(&valid_v1_tbs);
+  assert_eq!(
+    extract_spki_der(&wrap_cert(&bad_ver_extra, ok_sig_alg, ok_sig_val, &[])),
+    None
+  );
+
+  // Reject outer Certificate missing signatureAlgorithm/signatureValue, wrong tags, or inner trailing bytes.
+  assert_eq!(
+    extract_spki_der(&wrap_cert(&valid_v1_tbs, &[], &[], &[])),
+    None
+  );
+  assert_eq!(
+    extract_spki_der(&wrap_cert(&valid_v1_tbs, ok_sig_alg, &[], &[])),
+    None
+  );
+  assert_eq!(
+    extract_spki_der(&wrap_cert(
+      &valid_v1_tbs,
+      &[0x04, 0x01, 0x00],
+      ok_sig_val,
+      &[]
+    )),
+    None
+  );
+  assert_eq!(
+    extract_spki_der(&wrap_cert(
+      &valid_v1_tbs,
+      ok_sig_alg,
+      &[0x04, 0x01, 0x00],
+      &[]
+    )),
+    None
+  );
+  assert_eq!(
+    extract_spki_der(&wrap_cert(&valid_v1_tbs, ok_sig_alg, &[0x03, 0x00], &[])),
+    None
+  );
+  assert_eq!(
+    extract_spki_der(&wrap_cert(
+      &valid_v1_tbs,
+      ok_sig_alg,
+      ok_sig_val,
+      &[0x05, 0x00]
+    )),
+    None
+  );
 }
 
 #[test]
@@ -423,15 +521,15 @@ fn dane_ta_chain_and_hostname_verification() -> Void {
     verifier.verify_server_cert(&leaf, &chain, &mail_name, &[], VALID_TIME)?;
     verifier.verify_server_cert(&leaf, &chain, &localhost_name, &[], VALID_TIME)?;
 
-    // Mismatched hostname must be rejected for DANE-TA.
+    // Mismatched hostname must preserve NotValidForNameContext for DANE-TA.
     assert!(matches!(
       verifier.verify_server_cert(&leaf, &chain, &wrong_name, &[], VALID_TIME),
       Err(RustlsError::InvalidCertificate(
-        CertificateError::UnknownIssuer
+        CertificateError::NotValidForNameContext { .. }
       ))
     ));
 
-    // Unrelated leaf not signed by pinned CA must be rejected.
+    // Unrelated leaf not signed by pinned CA must be rejected with UnknownIssuer.
     assert!(matches!(
       verifier.verify_server_cert(&other, &chain, &other_name, &[], VALID_TIME),
       Err(RustlsError::InvalidCertificate(
@@ -439,11 +537,17 @@ fn dane_ta_chain_and_hostname_verification() -> Void {
       ))
     ));
 
-    // Certificate outside its validity window must be rejected for DANE-TA.
+    // Certificate outside its validity window must preserve NotValidYetContext / ExpiredContext.
     assert!(matches!(
       verifier.verify_server_cert(&leaf, &chain, &mail_name, &[], BEFORE_VALID_TIME),
       Err(RustlsError::InvalidCertificate(
-        CertificateError::UnknownIssuer
+        CertificateError::NotValidYetContext { .. }
+      ))
+    ));
+    assert!(matches!(
+      verifier.verify_server_cert(&leaf, &chain, &mail_name, &[], AFTER_VALID_TIME),
+      Err(RustlsError::InvalidCertificate(
+        CertificateError::ExpiredContext { .. }
       ))
     ));
   }
@@ -457,19 +561,33 @@ fn dane_ta_chain_and_hostname_verification() -> Void {
   assert!(matches!(
     self_ta.verify_server_cert(&other, &[], &wrong_name, &[], VALID_TIME),
     Err(RustlsError::InvalidCertificate(
-      CertificateError::UnknownIssuer
+      CertificateError::NotValidForNameContext { .. }
     ))
   ));
 
-  // Mixed RRset: non-matching DANE-EE falls through to matching DANE-TA.
-  let mixed = DaneCertVerifier::new(
+  // Multiple DANE-TA entries (e.g. SHA-256 + SHA-512) + non-matching DANE-EE preserve exact errors.
+  let multi_ta = DaneCertVerifier::new(
     vec![
       TlsaEntry::new(3, 1, 1, vec![0x55; 32]),
-      TlsaEntry::new(2, 1, 1, CA_SPKI_SHA256.to_vec()),
+      TlsaEntry::new(2, 1, 1, vec![0x66; 32]),
+      TlsaEntry::new(2, 1, 2, CA_SPKI_SHA512.to_vec()),
+      TlsaEntry::new(2, 0, 1, CA_DER_SHA256.to_vec()),
     ],
     alg,
   );
-  mixed.verify_server_cert(&leaf, &chain, &mail_name, &[], VALID_TIME)?;
+  multi_ta.verify_server_cert(&leaf, &chain, &mail_name, &[], VALID_TIME)?;
+  assert!(matches!(
+    multi_ta.verify_server_cert(&leaf, &chain, &wrong_name, &[], VALID_TIME),
+    Err(RustlsError::InvalidCertificate(
+      CertificateError::NotValidForNameContext { .. }
+    ))
+  ));
+  assert!(matches!(
+    multi_ta.verify_server_cert(&leaf, &chain, &mail_name, &[], AFTER_VALID_TIME),
+    Err(RustlsError::InvalidCertificate(
+      CertificateError::ExpiredContext { .. }
+    ))
+  ));
 
   // Tampered CA SPKI digest must fail.
   let mut bad_ca = CA_SPKI_SHA256;

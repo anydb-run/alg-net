@@ -1,11 +1,14 @@
 //! SCRAM message grammar and zero-copy attribute parsers.
 
-use base64::{Engine as _, prelude::BASE64_STANDARD};
 use itoa::Buffer;
 
 use super::{
-  SCRAM_KEY_LEN, SCRAM_MAX_ITERATION, SCRAM_MAX_SALT_LEN, ScramError, ScramResult,
-  crypto::{base64_decode_array, base64_encode, valid_cb_name, valid_nonce},
+  SCRAM_KEY_LEN, SCRAM_MAX_CLIENT_FIRST_BARE_LEN, SCRAM_MAX_ITERATION, SCRAM_MAX_SALT_LEN,
+  SCRAM_MAX_USERNAME_LEN, SCRAM_MIN_ITERATION, ScramError, ScramResult,
+  crypto::{
+    base64_decode_array, base64_decode_salt, base64_encode, valid_cb_name, valid_nonce,
+    valid_side_nonce,
+  },
 };
 
 /// GS2 channel-binding flag carried in a `client-first-message`.
@@ -96,16 +99,20 @@ impl<'a> ClientFirstMessage<'a> {
       _ => return Err(ScramError::BadMessage),
     }
 
+    if bare.len() > SCRAM_MAX_CLIENT_FIRST_BARE_LEN {
+      return Err(ScramError::BadMessage);
+    }
+
     let gs2_len = input.len() - bare.len();
     let mut part_iter = bare.split(',');
     let username = part_iter.next().ok_or(ScramError::BadMessage)?;
     let username = username.strip_prefix("n=").ok_or(ScramError::BadMessage)?;
-    if !valid_saslname(username) {
+    if username.len() > SCRAM_MAX_USERNAME_LEN || !valid_saslname(username) {
       return Err(ScramError::BadMessage);
     }
     let nonce = part_iter.next().ok_or(ScramError::BadMessage)?;
     let nonce = nonce.strip_prefix("r=").ok_or(ScramError::BadMessage)?;
-    if !valid_nonce(nonce) {
+    if !valid_side_nonce(nonce) {
       return Err(ScramError::BadMessage);
     }
     validate_extension(part_iter)?;
@@ -159,6 +166,16 @@ impl<'a> ServerFirstMessage<'a> {
   /// extensions, so the attributes are consumed positionally instead of being
   /// matched anywhere in the string.
   pub fn parse(input: &'a str) -> ScramResult<Self> {
+    let mut salt_buf = [0_u8; SCRAM_MAX_SALT_LEN];
+    let (parsed, _) = Self::parse_with_salt(input, &mut salt_buf)?;
+    Ok(parsed)
+  }
+
+  /// Parses a `server-first-message` and writes the decoded salt into `salt_buf`.
+  pub(crate) fn parse_with_salt(
+    input: &'a str,
+    salt_buf: &mut [u8; SCRAM_MAX_SALT_LEN],
+  ) -> ScramResult<(Self, usize)> {
     let mut part_iter = input.split(',');
     let nonce = part_iter
       .next()
@@ -171,29 +188,21 @@ impl<'a> ServerFirstMessage<'a> {
       .next()
       .and_then(|part| part.strip_prefix("s="))
       .ok_or(ScramError::BadMessage)?;
-    if salt_base64.is_empty() || salt_base64.len() > SCRAM_MAX_SALT_LEN.div_ceil(3) * 4 {
-      return Err(ScramError::BadMessage);
-    }
-    // Validate the encoding in a stack buffer; the client decodes it again
-    // only when it derives the salted password.
-    let mut salt_buf = [0_u8; SCRAM_MAX_SALT_LEN];
-    let salt_len = BASE64_STANDARD
-      .decode_slice(salt_base64.as_bytes(), &mut salt_buf)
-      .map_err(|_| ScramError::Base64)?;
-    if salt_len == 0 || salt_len > SCRAM_MAX_SALT_LEN {
-      return Err(ScramError::BadMessage);
-    }
+    let salt_len = base64_decode_salt(salt_base64.as_bytes(), salt_buf)?;
     let iteration_text = part_iter
       .next()
       .and_then(|part| part.strip_prefix("i="))
       .ok_or(ScramError::BadMessage)?;
     let iteration_count = parse_iteration(iteration_text)?;
     validate_extension(part_iter)?;
-    Ok(Self {
-      nonce,
-      salt_base64,
-      iteration_count,
-    })
+    Ok((
+      Self {
+        nonce,
+        salt_base64,
+        iteration_count,
+      },
+      salt_len,
+    ))
   }
 }
 
@@ -209,7 +218,7 @@ pub(crate) fn parse_iteration(text: &str) -> ScramResult<u32> {
   let count = text
     .parse::<u32>()
     .map_err(|_| ScramError::BadIterationCount)?;
-  if count > SCRAM_MAX_ITERATION {
+  if !(SCRAM_MIN_ITERATION..=SCRAM_MAX_ITERATION).contains(&count) {
     return Err(ScramError::BadIterationCount);
   }
   Ok(count)

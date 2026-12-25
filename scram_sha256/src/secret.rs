@@ -1,15 +1,16 @@
 //! Server-side SCRAM secret parsing, generation, and proof verification.
 
 use core::fmt;
+use std::borrow::Cow;
 
-use base64::{Engine as _, prelude::BASE64_STANDARD};
 use itoa::Buffer;
 
 use super::{
-  SCRAM_KEY_LEN, SCRAM_MAX_ITERATION, SCRAM_MAX_SALT_LEN, ScramError, ScramResult,
+  SCRAM_KEY_LEN, SCRAM_MAX_ITERATION, SCRAM_MAX_SALT_LEN, SCRAM_MIN_ITERATION, ScramError,
+  ScramResult,
   crypto::{
-    base64_decode_array, base64_encode, base64_encode_into, ct_eq, hmac_sha256_parts,
-    pbkdf2_sha256, prepared_password, sha256, wipe_bytes,
+    base64_decode_array, base64_decode_salt, base64_encode, base64_encode_into, ct_eq,
+    hmac_sha256_parts, pbkdf2_sha256, prepared_password, sha256, wipe_bytes,
   },
 };
 
@@ -50,16 +51,11 @@ impl ServerSecret {
     let (iteration_count, salt_base64) = param.split_once(':').ok_or(ScramError::BadSecret)?;
     let (stored_key, server_key) = key_raw.split_once(':').ok_or(ScramError::BadSecret)?;
     let iteration_count = super::message::parse_iteration(iteration_count)?;
-    if salt_base64.is_empty() || salt_base64.len() > SCRAM_MAX_SALT_LEN.div_ceil(3) * 4 {
-      return Err(ScramError::BadSecret);
-    }
     let mut salt_buf = [0_u8; SCRAM_MAX_SALT_LEN];
-    let salt_len = BASE64_STANDARD
-      .decode_slice(salt_base64.as_bytes(), &mut salt_buf)
-      .map_err(|_| ScramError::Base64)?;
-    if salt_len == 0 || salt_len > SCRAM_MAX_SALT_LEN {
-      return Err(ScramError::BadSecret);
-    }
+    base64_decode_salt(salt_base64.as_bytes(), &mut salt_buf).map_err(|err| match err {
+      ScramError::BadMessage => ScramError::BadSecret,
+      other => other,
+    })?;
     Ok(Self {
       iteration_count,
       salt_base64: salt_base64.into(),
@@ -69,15 +65,22 @@ impl ServerSecret {
   }
 
   /// Derives a verifier from a cleartext password and salt.
+  ///
+  /// Note: PBKDF2-HMAC-SHA256 up to `SCRAM_MAX_ITERATION` (`1_000_000`) is
+  /// CPU-bound and can block for seconds on a single core; invoke it on a
+  /// blocking worker pool rather than an async event loop.
   pub fn from_password(password: &[u8], salt: &[u8], iteration_count: u32) -> ScramResult<Self> {
-    if iteration_count == 0 || iteration_count > SCRAM_MAX_ITERATION {
+    if !(SCRAM_MIN_ITERATION..=SCRAM_MAX_ITERATION).contains(&iteration_count) {
       return Err(ScramError::BadIterationCount);
     }
     if salt.is_empty() || salt.len() > SCRAM_MAX_SALT_LEN {
       return Err(ScramError::BadSecret);
     }
-    let prepared = prepared_password(password);
+    let mut prepared = prepared_password(password);
     let mut salted = pbkdf2_sha256(prepared.as_ref(), salt, iteration_count);
+    if let Cow::Owned(ref mut owned) = prepared {
+      wipe_bytes(owned);
+    }
     let mut client_key = hmac_sha256_parts(&salted, &[&b"Client Key"[..]]);
     let stored_key = sha256(&client_key);
     let server_key = hmac_sha256_parts(&salted, &[&b"Server Key"[..]]);

@@ -11,8 +11,8 @@ Pure no-IO, zero-dependency `#![no_std]` RFC 3463 enhanced status code parser an
 ## Features
 
 - Zero external dependencies, zero I/O, zero regex, zero heap allocation, `#![no_std]`, and `#![forbid(unsafe_code)]`
-- Parses RFC 3463 enhanced mail system status codes (`X.Y.Z` for classes `2`, `4`, `5`) while rejecting IPv4 addresses and malformed tokens (`EnhancedCode`, `parse_enhanced_code`)
-- Classifies SMTP replies into 12 semantic `BounceClass` categories using SMTP status codes, RFC 3463 tuples, and ASCII case-insensitive diagnostic keywords (`classify_bounce`)
+- Parses RFC 3463 enhanced mail system status codes (`X.Y.Z` for classes `2`, `4`, `5`) within a bounded prefix while rejecting IPv4 addresses and malformed tokens (`EnhancedCode`, `parse_enhanced_code`)
+- Classifies SMTP replies into 12 semantic `BounceClass` categories using status-code-first permanence (`4xx` vs `5xx`), RFC 3463 tuples, and single-pass ASCII word-boundary diagnostic matching (`classify_bounce`)
 - Emits pure protocol verdicts (`BounceVerdict`) with recommended `BounceAction`, parsed enhanced code, permanence indicator, and throttle signal, decoupled from application lease or queue policies
 
 ## Usage Demo

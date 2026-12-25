@@ -2,7 +2,13 @@
 
 use alloc::{borrow::ToOwned, string::String};
 
-use crate::addr::{MAX_ADDR_BYTE, is_valid_mailbox};
+use crate::{
+  addr::{MAX_ADDR_BYTE, is_valid_mailbox},
+  line::{has_disallowed_ctl, strip_strict_line},
+};
+
+/// RFC 5321 §4.5.3.1.4 maximum SMTP command line byte length including CRLF.
+pub const MAX_CMD_LINE_BYTE: usize = 512;
 
 /// Strict `MAIL FROM` parameter validation errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,19 +21,22 @@ pub enum MailParamErr {
   UnsupportedParam,
 }
 
-/// Splits an SMTP command line into its uppercase verb and raw argument tail.
-///
-/// Requires strict CRLF (or an unterminated single-line test string) and rejects
-/// bare `\r`, bare `\n`, or embedded line breaks to prevent command smuggling.
+/// Splits an SMTP command line into its uppercase ASCII-alphabetic verb and argument tail,
+/// enforcing [`MAX_CMD_LINE_BYTE`] (512 bytes per RFC 5321 §4.5.3.1.4) and strict CRLF.
 pub fn parse_cmd_line(line: &str) -> Option<(String, &str)> {
-  let body = if let Some(stripped) = line.strip_suffix("\r\n") {
-    stripped
-  } else if line.ends_with('\n') || line.ends_with('\r') {
+  parse_cmd_line_with_limit(line, MAX_CMD_LINE_BYTE)
+}
+
+/// Splits an SMTP command line with an explicit maximum byte length `max_len`.
+///
+/// Requires strict `\r\n` termination, an ASCII-alphabetic verb without leading whitespace,
+/// and rejects bare `\r`, bare `\n`, `\0`, or other unexpected ASCII control characters.
+pub fn parse_cmd_line_with_limit(line: &str, max_len: usize) -> Option<(String, &str)> {
+  if line.len() > max_len {
     return None;
-  } else {
-    line
-  };
-  if body.bytes().any(|b| b == b'\r' || b == b'\n') || body.is_empty() {
+  }
+  let body = strip_strict_line(line, true, true)?;
+  if body.is_empty() {
     return None;
   }
   let mut split_at = None;
@@ -39,19 +48,18 @@ pub fn parse_cmd_line(line: &str) -> Option<(String, &str)> {
   }
   match split_at {
     Some(idx) => {
-      let verb = body[..idx].trim_start();
-      if verb.is_empty() {
+      let verb = &body[..idx];
+      if verb.is_empty() || !verb.bytes().all(|b| b.is_ascii_alphabetic()) {
         return None;
       }
       let arg = body[idx..].trim();
       Some((verb.to_ascii_uppercase(), arg))
     }
     None => {
-      let verb = body.trim();
-      if verb.is_empty() {
+      if !body.bytes().all(|b| b.is_ascii_alphabetic()) {
         None
       } else {
-        Some((verb.to_ascii_uppercase(), ""))
+        Some((body.to_ascii_uppercase(), ""))
       }
     }
   }
@@ -98,6 +106,9 @@ fn find_envelope_end(raw: &str) -> Option<(usize, usize)> {
 /// `allow_empty` is `true`, the null reverse-path `<>` parses to `Some("")`.
 /// Supports quoted local-parts, domainless `<postmaster>`, and `[IPv4]`/`[IPv6:...]` literals.
 pub fn parse_envelope_addr(arg: &str, keyword: &str, allow_empty: bool) -> Option<String> {
+  if has_disallowed_ctl(arg, false) {
+    return None;
+  }
   let trimmed = arg.trim();
   let kw_len = keyword.len();
   if trimmed.len() <= kw_len
@@ -135,6 +146,9 @@ pub fn parse_envelope_addr(arg: &str, keyword: &str, allow_empty: bool) -> Optio
 
 /// Parses and validates all ESMTP `MAIL FROM` parameters following `<...>`.
 pub fn parse_mail_params(arg: &str, max_msg_byte: usize) -> Result<Option<usize>, MailParamErr> {
+  if has_disallowed_ctl(arg, false) {
+    return Err(MailParamErr::BadSyntax);
+  }
   let Some((_open, close)) = find_envelope_end(arg) else {
     return Err(MailParamErr::BadSyntax);
   };
@@ -144,7 +158,7 @@ pub fn parse_mail_params(arg: &str, max_msg_byte: usize) -> Result<Option<usize>
   }
   let mut declared_size: Option<usize> = None;
   let mut seen_body = false;
-  for token in tail.split_ascii_whitespace() {
+  for token in tail.split(' ').filter(|part| !part.is_empty()) {
     if token
       .get(..5)
       .is_some_and(|prefix| prefix.eq_ignore_ascii_case("SIZE="))
@@ -185,33 +199,25 @@ pub fn parse_mail_params(arg: &str, max_msg_byte: usize) -> Result<Option<usize>
   Ok(declared_size)
 }
 
-/// Returns `true` when `RCPT TO` carries unsupported trailing parameters after `<...>`.
+/// Returns `true` when `RCPT TO` carries unsupported trailing parameters, control bytes,
+/// or a malformed/unclosed `<...>` envelope path.
+///
+/// Callers should validate the address with [`parse_envelope_addr`] first to distinguish
+/// envelope syntax errors from unsupported `RCPT` parameters.
 pub fn has_rcpt_params(arg: &str) -> bool {
+  if has_disallowed_ctl(arg, false) {
+    return true;
+  }
   let Some((_open, close)) = find_envelope_end(arg) else {
-    return false;
+    return true;
   };
   !arg[close + 1..].trim().is_empty()
 }
 
-/// Extracts an optional ESMTP `SIZE=<bytes>` parameter from a `MAIL FROM` argument.
+/// Extracts and validates an optional ESMTP `SIZE=<bytes>` parameter from a `MAIL FROM` argument.
+///
+/// Delegates to [`parse_mail_params`] so invalid/duplicate/overflowing `SIZE` tokens,
+/// control characters, and unsupported ESMTP parameters are rejected consistently.
 pub fn extract_size_param(arg: &str) -> Option<usize> {
-  let (_open, close) = find_envelope_end(arg)?;
-  let tail = arg[close + 1..].trim();
-  let mut found: Option<usize> = None;
-  for token in tail.split_ascii_whitespace() {
-    if token
-      .get(..5)
-      .is_some_and(|prefix| prefix.eq_ignore_ascii_case("SIZE="))
-    {
-      if found.is_some() {
-        return None;
-      }
-      let digits = &token[5..];
-      if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-      }
-      found = Some(digits.parse::<usize>().ok()?);
-    }
-  }
-  found
+  parse_mail_params(arg, usize::MAX).ok().flatten()
 }

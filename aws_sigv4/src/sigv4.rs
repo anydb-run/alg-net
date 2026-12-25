@@ -1,15 +1,19 @@
-use core::fmt::Write as _;
+use core::cmp::Ordering;
 use std::borrow::Cow;
 
 use crate::{
   Error, Result,
   crypto::{ct_eq, derive_signing_key, hmac_sha256, parse_sha256_hex, sha256_hex},
   date::parse_amz_date,
-  uri::{canonical_query_string, canonical_uri, collapse_ows, percent_decode},
+  uri::{canonical_query_string, canonical_uri, percent_decode, push_collapsed_ows},
 };
 
 /// Maximum allowed presigned URL lifetime (7 days in seconds).
 pub const MAX_PRESIGN_EXPIRES_SEC: u64 = 604_800;
+/// Maximum allowed number of headers listed in `SignedHeaders`.
+pub const MAX_SIGNED_HEADERS_COUNT: usize = 128;
+/// Maximum allowed byte length of the `SignedHeaders` parameter.
+pub const MAX_SIGNED_HEADERS_BYTES: usize = 8 * 1024;
 /// `x-amz-content-sha256` marker for unsigned payloads.
 pub const UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
 /// `x-amz-content-sha256` marker for signed `aws-chunked` uploads.
@@ -24,8 +28,8 @@ pub trait HeaderLookup {
   /// Returns the first header value whose name matches `lower_name` (ASCII case-insensitive).
   fn header(&self, lower_name: &str) -> Option<&str>;
 
-  /// Visits all header values whose name matches `lower_name` (ASCII case-insensitive) in wire order.
-  fn visit_header_values(&self, lower_name: &str, visit: &mut dyn FnMut(&str));
+  /// Appends all `(name, value)` header pairs in wire order into `out`.
+  fn collect_headers<'a>(&'a self, out: &mut Vec<(&'a str, &'a str)>);
 }
 
 impl<T: HeaderLookup + ?Sized> HeaderLookup for &T {
@@ -33,8 +37,8 @@ impl<T: HeaderLookup + ?Sized> HeaderLookup for &T {
     (*self).header(lower_name)
   }
 
-  fn visit_header_values(&self, lower_name: &str, visit: &mut dyn FnMut(&str)) {
-    (*self).visit_header_values(lower_name, visit);
+  fn collect_headers<'a>(&'a self, out: &mut Vec<(&'a str, &'a str)>) {
+    (*self).collect_headers(out);
   }
 }
 
@@ -46,12 +50,8 @@ impl HeaderLookup for [(&str, &str)] {
       .map(|(_, v)| *v)
   }
 
-  fn visit_header_values(&self, lower_name: &str, visit: &mut dyn FnMut(&str)) {
-    for (k, v) in self {
-      if k.trim().eq_ignore_ascii_case(lower_name) {
-        visit(v);
-      }
-    }
+  fn collect_headers<'a>(&'a self, out: &mut Vec<(&'a str, &'a str)>) {
+    out.extend(self.iter().map(|&(k, v)| (k.trim(), v)));
   }
 }
 
@@ -63,12 +63,8 @@ impl HeaderLookup for [(String, String)] {
       .map(|(_, v)| v.as_str())
   }
 
-  fn visit_header_values(&self, lower_name: &str, visit: &mut dyn FnMut(&str)) {
-    for (k, v) in self {
-      if k.trim().eq_ignore_ascii_case(lower_name) {
-        visit(v.as_str());
-      }
-    }
+  fn collect_headers<'a>(&'a self, out: &mut Vec<(&'a str, &'a str)>) {
+    out.extend(self.iter().map(|(k, v)| (k.trim(), v.as_str())));
   }
 }
 
@@ -77,8 +73,8 @@ impl HeaderLookup for Vec<(&str, &str)> {
     self.as_slice().header(lower_name)
   }
 
-  fn visit_header_values(&self, lower_name: &str, visit: &mut dyn FnMut(&str)) {
-    self.as_slice().visit_header_values(lower_name, visit);
+  fn collect_headers<'a>(&'a self, out: &mut Vec<(&'a str, &'a str)>) {
+    self.as_slice().collect_headers(out);
   }
 }
 
@@ -87,8 +83,8 @@ impl HeaderLookup for Vec<(String, String)> {
     self.as_slice().header(lower_name)
   }
 
-  fn visit_header_values(&self, lower_name: &str, visit: &mut dyn FnMut(&str)) {
-    self.as_slice().visit_header_values(lower_name, visit);
+  fn collect_headers<'a>(&'a self, out: &mut Vec<(&'a str, &'a str)>) {
+    self.as_slice().collect_headers(out);
   }
 }
 
@@ -193,8 +189,7 @@ impl<'a> ParsedSigV4<'a> {
 }
 
 /// Canonical request inputs passed to [`verify_request`].
-#[derive(Clone, Copy)]
-pub struct CanonicalInput<'a> {
+pub struct CanonicalInput<'a, H: HeaderLookup + ?Sized = dyn HeaderLookup> {
   /// HTTP method (`GET`, `PUT`, `POST`, `DELETE`, `HEAD`).
   pub method: &'a str,
   /// Raw HTTP request path (without query string).
@@ -202,10 +197,18 @@ pub struct CanonicalInput<'a> {
   /// Raw wire query `(key, value)` pairs.
   pub query_pairs: &'a [(String, String)],
   /// HTTP request headers.
-  pub headers: &'a dyn HeaderLookup,
+  pub headers: &'a H,
   /// Canonical payload hash (64-char hex digest, `UNSIGNED-PAYLOAD`, or `STREAMING-*`).
   pub payload_sha256: &'a str,
 }
+
+impl<'a, H: HeaderLookup + ?Sized> Clone for CanonicalInput<'a, H> {
+  fn clone(&self) -> Self {
+    *self
+  }
+}
+
+impl<'a, H: HeaderLookup + ?Sized> Copy for CanonicalInput<'a, H> {}
 
 fn decode_query_cow<'a>(raw: &'a str) -> Result<Cow<'a, str>> {
   if !raw.as_bytes().contains(&b'%') {
@@ -270,6 +273,19 @@ fn split_credential_scope<'a>(cred: &Cow<'a, str>) -> Result<CredentialScope<'a>
   })
 }
 
+fn parse_expires_sec(raw: &str) -> Result<u64> {
+  if raw.is_empty() || raw.starts_with('0') || !raw.bytes().all(|b| b.is_ascii_digit()) {
+    return Err(Error::MalformedAuth("invalid X-Amz-Expires"));
+  }
+  let expires_sec = raw
+    .parse::<u64>()
+    .map_err(|_| Error::MalformedAuth("invalid X-Amz-Expires"))?;
+  if expires_sec == 0 || expires_sec > MAX_PRESIGN_EXPIRES_SEC {
+    return Err(Error::MalformedAuth("X-Amz-Expires out of range"));
+  }
+  Ok(expires_sec)
+}
+
 fn parse_auth_header(auth_header: &str) -> Result<(&str, &str, &str)> {
   let Some(after_scheme) = auth_header.strip_prefix("AWS4-HMAC-SHA256") else {
     return Err(Error::MalformedAuth("unsupported Authorization scheme"));
@@ -278,11 +294,21 @@ fn parse_auth_header(auth_header: &str) -> Result<(&str, &str, &str)> {
     return Err(Error::MalformedAuth("unsupported Authorization scheme"));
   }
   let rest = after_scheme.trim();
+  if rest.is_empty() {
+    return Err(Error::MalformedAuth(
+      "missing Credential, SignedHeaders, or Signature",
+    ));
+  }
   let mut credential = None;
   let mut signed_headers = None;
   let mut signature = None;
   for part in rest.split(',') {
     let part = part.trim();
+    if part.is_empty() {
+      return Err(Error::MalformedAuth(
+        "empty segment in Authorization header",
+      ));
+    }
     if let Some(val) = part.strip_prefix("Credential=") {
       if credential.is_some() {
         return Err(Error::MalformedAuth("duplicate Credential parameter"));
@@ -298,6 +324,10 @@ fn parse_auth_header(auth_header: &str) -> Result<(&str, &str, &str)> {
         return Err(Error::MalformedAuth("duplicate Signature parameter"));
       }
       signature = Some(val.trim());
+    } else {
+      return Err(Error::MalformedAuth(
+        "unknown parameter in Authorization header",
+      ));
     }
   }
   match (credential, signed_headers, signature) {
@@ -308,38 +338,126 @@ fn parse_auth_header(auth_header: &str) -> Result<(&str, &str, &str)> {
   }
 }
 
-fn canonical_headers(headers: &dyn HeaderLookup, signed_headers: &str) -> Result<(String, String)> {
+fn cmp_ascii_lower(a: &str, b: &str) -> Ordering {
+  for (x, y) in a.bytes().zip(b.bytes()) {
+    let ord = x.to_ascii_lowercase().cmp(&y.to_ascii_lowercase());
+    if ord != Ordering::Equal {
+      return ord;
+    }
+  }
+  a.len().cmp(&b.len())
+}
+
+fn canonical_headers<H: HeaderLookup + ?Sized>(
+  headers: &H,
+  signed_headers: &str,
+  presigned: bool,
+  payload_sha256: &str,
+) -> Result<(String, String)> {
   if signed_headers.is_empty() {
     return Err(Error::MalformedAuth("empty SignedHeaders"));
   }
-  let mut canonical_hdrs = String::new();
-  let mut normalized_names: Vec<String> = Vec::new();
+  if signed_headers.len() > MAX_SIGNED_HEADERS_BYTES {
+    return Err(Error::MalformedAuth("SignedHeaders exceeds maximum length"));
+  }
+
+  let mut signed_names: Vec<&str> = Vec::new();
+  let mut has_host = false;
+  let mut has_amz_date = false;
+  let mut has_security_token = false;
+  let mut has_content_sha256 = false;
+
   for name in signed_headers.split(';') {
     if name.is_empty() {
       return Err(Error::MalformedAuth("empty entry in SignedHeaders"));
     }
-    let lower = name.to_ascii_lowercase();
-    if let Some(prev) = normalized_names.last()
-      && lower <= *prev
+    if signed_names.len() >= MAX_SIGNED_HEADERS_COUNT {
+      return Err(Error::MalformedAuth("SignedHeaders exceeds maximum count"));
+    }
+    if let Some(prev) = signed_names.last()
+      && cmp_ascii_lower(name, prev) != Ordering::Greater
     {
       return Err(Error::MalformedAuth(
         "SignedHeaders must be strictly ascending without duplicates",
       ));
     }
-    let mut vals: Vec<String> = Vec::new();
-    headers.visit_header_values(&lower, &mut |v| vals.push(collapse_ows(v)));
-    if vals.is_empty() {
-      return Err(Error::SignatureDoesNotMatch("missing signed header"));
+    if name.eq_ignore_ascii_case("host") {
+      has_host = true;
+    } else if name.eq_ignore_ascii_case("x-amz-date") {
+      has_amz_date = true;
+    } else if name.eq_ignore_ascii_case("x-amz-security-token") {
+      has_security_token = true;
+    } else if name.eq_ignore_ascii_case("x-amz-content-sha256") {
+      has_content_sha256 = true;
     }
-    let _ = writeln!(canonical_hdrs, "{lower}:{}", vals.join(","));
-    normalized_names.push(lower);
+    signed_names.push(name);
   }
-  if !normalized_names.iter().any(|h| h == "host") {
+
+  if !has_host {
     return Err(Error::MalformedAuth(
       "host must be included in SignedHeaders",
     ));
   }
-  Ok((canonical_hdrs, normalized_names.join(";")))
+  if !presigned && !has_amz_date {
+    return Err(Error::MalformedAuth(
+      "x-amz-date must be included in SignedHeaders",
+    ));
+  }
+  if headers.header("x-amz-security-token").is_some() && !has_security_token {
+    return Err(Error::MalformedAuth(
+      "x-amz-security-token must be included in SignedHeaders",
+    ));
+  }
+  if let Some(hdr_sha) = headers.header("x-amz-content-sha256") {
+    if !presigned || !payload_sha256.eq_ignore_ascii_case(UNSIGNED_PAYLOAD) {
+      if !has_content_sha256 {
+        return Err(Error::MalformedAuth(
+          "x-amz-content-sha256 must be included in SignedHeaders",
+        ));
+      }
+      if !hdr_sha.trim().eq_ignore_ascii_case(payload_sha256) {
+        return Err(Error::ContentSha256Mismatch);
+      }
+    } else if !hdr_sha.trim().eq_ignore_ascii_case(UNSIGNED_PAYLOAD) {
+      return Err(Error::ContentSha256Mismatch);
+    }
+  }
+
+  let mut all_hdrs: Vec<(&str, &str)> = Vec::new();
+  headers.collect_headers(&mut all_hdrs);
+  all_hdrs.sort_by(|a, b| cmp_ascii_lower(a.0, b.0));
+
+  let mut canonical_hdrs = String::with_capacity(signed_headers.len() * 2);
+  let mut cursor = 0_usize;
+  for sname in &signed_names {
+    while cursor < all_hdrs.len() && cmp_ascii_lower(all_hdrs[cursor].0, sname) == Ordering::Less {
+      cursor += 1;
+    }
+    if cursor >= all_hdrs.len() || cmp_ascii_lower(all_hdrs[cursor].0, sname) != Ordering::Equal {
+      return Err(Error::SignatureDoesNotMatch("missing signed header"));
+    }
+    for b in sname.bytes() {
+      canonical_hdrs.push(b.to_ascii_lowercase() as char);
+    }
+    canonical_hdrs.push(':');
+    let mut first = true;
+    while cursor < all_hdrs.len() && cmp_ascii_lower(all_hdrs[cursor].0, sname) == Ordering::Equal {
+      if !first {
+        canonical_hdrs.push(',');
+      }
+      push_collapsed_ows(&mut canonical_hdrs, all_hdrs[cursor].1);
+      first = false;
+      cursor += 1;
+    }
+    canonical_hdrs.push('\n');
+  }
+
+  let signed_hdr_list = if signed_headers.bytes().any(|b| b.is_ascii_uppercase()) {
+    signed_headers.to_ascii_lowercase()
+  } else {
+    signed_headers.to_owned()
+  };
+  Ok((canonical_hdrs, signed_hdr_list))
 }
 
 pub(crate) fn compute_signature_bytes(
@@ -419,6 +537,20 @@ pub fn parse_request<'a>(
     }
   }
 
+  let has_presign_param = algo.is_some()
+    || cred.is_some()
+    || amz_date.is_some()
+    || expires_raw.is_some()
+    || signed_headers.is_some()
+    || signature.is_some()
+    || q_token.is_some();
+  let auth_header = headers.header("authorization");
+  if auth_header.is_some() && has_presign_param {
+    return Err(Error::MalformedAuth(
+      "cannot mix Authorization header with presigned query parameters",
+    ));
+  }
+
   let content_sha256 = headers.header("x-amz-content-sha256").map(str::to_owned);
 
   let parsed = if let Some(algo_val) = algo {
@@ -428,21 +560,20 @@ pub fn parse_request<'a>(
     let cred_val = cred.ok_or(Error::MalformedAuth("missing X-Amz-Credential"))?;
     let date_val = amz_date.ok_or(Error::MalformedAuth("missing X-Amz-Date"))?;
     let exp_val = expires_raw.ok_or(Error::MalformedAuth("missing X-Amz-Expires"))?;
-    let expires_sec = exp_val
-      .parse::<u64>()
-      .map_err(|_| Error::MalformedAuth("invalid X-Amz-Expires"))?;
-    if expires_sec == 0 || expires_sec > MAX_PRESIGN_EXPIRES_SEC {
-      return Err(Error::MalformedAuth("X-Amz-Expires out of range"));
-    }
+    let expires_sec = parse_expires_sec(&exp_val)?;
     let sh_val = signed_headers.ok_or(Error::MalformedAuth("missing X-Amz-SignedHeaders"))?;
     let sig_val = signature.ok_or(Error::MalformedAuth("missing X-Amz-Signature"))?;
     let scope = split_credential_scope(&cred_val)?;
     let req_sec = parse_amz_date(&date_val)?;
-    let security_token = q_token.or_else(|| {
-      headers
-        .header("x-amz-security-token")
-        .map(|s| Cow::Owned(s.to_owned()))
-    });
+    let hdr_token = headers.header("x-amz-security-token");
+    if let (Some(qt), Some(ht)) = (&q_token, hdr_token)
+      && qt.as_ref() != ht
+    {
+      return Err(Error::MalformedAuth(
+        "conflicting X-Amz-Security-Token in query and header",
+      ));
+    }
+    let security_token = q_token.or_else(|| hdr_token.map(|s| Cow::Owned(s.to_owned())));
     ParsedSigV4 {
       access_key: scope.access_key,
       date: scope.date,
@@ -457,7 +588,7 @@ pub fn parse_request<'a>(
       security_token,
       content_sha256,
     }
-  } else if let Some(auth_hdr) = headers.header("authorization") {
+  } else if let Some(auth_hdr) = auth_header {
     let (cred_raw, sh_raw, sig_raw) = parse_auth_header(auth_hdr)?;
     let cred_cow = Cow::Owned(cred_raw.to_owned());
     let scope = split_credential_scope(&cred_cow)?;
@@ -482,6 +613,8 @@ pub fn parse_request<'a>(
       security_token,
       content_sha256,
     }
+  } else if has_presign_param {
+    return Err(Error::MalformedAuth("missing X-Amz-Algorithm"));
   } else {
     return Err(Error::Anonymous);
   };
@@ -495,9 +628,9 @@ pub fn parse_request<'a>(
 }
 
 /// Verifies a parsed SigV4 request against `secret`, returning the 32-byte seed signature.
-pub fn verify_request(
+pub fn verify_request<H: HeaderLookup + ?Sized>(
   parsed: &ParsedSigV4<'_>,
-  req: &CanonicalInput<'_>,
+  req: &CanonicalInput<'_, H>,
   secret: &[u8],
   now_sec: i64,
   max_skew_sec: Option<u64>,
@@ -525,7 +658,12 @@ pub fn verify_request(
 
   let canon_uri = canonical_uri(req.raw_path)?;
   let canon_qs = canonical_query_string(req.query_pairs, parsed.presigned)?;
-  let (canon_hdrs, signed_hdr_list) = canonical_headers(req.headers, parsed.signed_headers())?;
+  let (canon_hdrs, signed_hdr_list) = canonical_headers(
+    req.headers,
+    parsed.signed_headers(),
+    parsed.presigned,
+    req.payload_sha256,
+  )?;
   let canonical_req = format!(
     "{}\n{canon_uri}\n{canon_qs}\n{canon_hdrs}\n{signed_hdr_list}\n{}",
     req.method, req.payload_sha256

@@ -1,6 +1,10 @@
 //! Cryptographic primitives, random generators, SASLprep, and base64 helpers.
 
-use core::{hint::black_box, str::from_utf8};
+use core::{
+  hint::black_box,
+  str::from_utf8,
+  sync::atomic::{Ordering, compiler_fence},
+};
 use std::borrow::Cow;
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
@@ -9,8 +13,8 @@ use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
 
 use super::{
-  SCRAM_KEY_LEN, SCRAM_MAX_NONCE_LEN, SCRAM_MAX_SALT_LEN, SCRAM_RAW_NONCE_LEN, SCRAM_SALT_LEN,
-  ScramError, ScramResult,
+  SCRAM_KEY_LEN, SCRAM_MAX_NONCE_LEN, SCRAM_MAX_SALT_LEN, SCRAM_MAX_SIDE_NONCE_LEN,
+  SCRAM_RAW_NONCE_LEN, SCRAM_SALT_LEN, ScramError, ScramResult,
 };
 
 const HMAC_BLOCK_LEN: usize = 64;
@@ -29,11 +33,12 @@ pub fn random_salt() -> ScramResult<[u8; SCRAM_SALT_LEN]> {
   Ok(salt)
 }
 
-/// Zeroes a byte slice while preventing dead-store elimination.
+/// Zeroes a byte slice using a compiler fence and `black_box` to prevent dead-store elimination.
 #[inline]
 pub(crate) fn wipe_bytes(buf: &mut [u8]) {
   buf.fill(0);
-  black_box(&*buf);
+  compiler_fence(Ordering::SeqCst);
+  black_box(buf);
 }
 
 /// Computes the SHA-256 digest of `data`.
@@ -95,13 +100,24 @@ pub(crate) fn prepared_password(password: &[u8]) -> Cow<'_, [u8]> {
   }
 }
 
-/// Whether a nonce only contains RFC 5802 printable characters (`0x21..=0x7e` excluding `,`).
-pub(crate) fn valid_nonce(nonce: &str) -> bool {
+/// Whether a nonce only contains RFC 5802 printable characters (`0x21..=0x7e` excluding `,`)
+/// and fits within `max_len`.
+fn valid_nonce_with_max(nonce: &str, max_len: usize) -> bool {
   !nonce.is_empty()
-    && nonce.len() <= SCRAM_MAX_NONCE_LEN
+    && nonce.len() <= max_len
     && nonce
       .bytes()
       .all(|byte| (0x21..=0x7e).contains(&byte) && byte != b',')
+}
+
+/// Whether a single-side (client or server) nonce is valid and within `SCRAM_MAX_SIDE_NONCE_LEN`.
+pub(crate) fn valid_side_nonce(nonce: &str) -> bool {
+  valid_nonce_with_max(nonce, SCRAM_MAX_SIDE_NONCE_LEN)
+}
+
+/// Whether a combined nonce is valid and within `SCRAM_MAX_NONCE_LEN`.
+pub(crate) fn valid_nonce(nonce: &str) -> bool {
+  valid_nonce_with_max(nonce, SCRAM_MAX_NONCE_LEN)
 }
 
 /// Whether a channel binding type name follows RFC 5802 (`1*(ALPHA / DIGIT / "." / "-")`).
@@ -128,12 +144,12 @@ pub(crate) fn base64_decode_salt(
   buf: &mut [u8; SCRAM_MAX_SALT_LEN],
 ) -> ScramResult<usize> {
   if input.is_empty() || input.len() > SCRAM_MAX_SALT_LEN.div_ceil(3) * 4 {
-    return Err(ScramError::Base64);
+    return Err(ScramError::BadMessage);
   }
   let size = BASE64_STANDARD
     .decode_slice(input, buf)
     .map_err(|_| ScramError::Base64)?;
-  if size == 0 || size > SCRAM_MAX_SALT_LEN {
+  if size == 0 {
     return Err(ScramError::BadMessage);
   }
   Ok(size)

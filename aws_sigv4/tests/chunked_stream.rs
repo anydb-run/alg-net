@@ -8,61 +8,20 @@ use crc32c_simd::crc32c;
 use crc32fast::hash as crc32_hash;
 use pg_bytea::encode_hex;
 
-fn sha1_digest(data: &[u8]) -> [u8; 20] {
-  // Known-good FIPS 180-4 test digest for the fixed test payload or computed via reference helper.
-  let mut state: [u32; 5] = [
-    0x6745_2301,
-    0xEFCD_AB89,
-    0x98BA_DCFE,
-    0x1032_5476,
-    0xC3D2_E1F0,
-  ];
-  let bit_len = (data.len() as u64) * 8;
-  let mut padded = data.to_vec();
-  padded.push(0x80);
-  while padded.len() % 64 != 56 {
-    padded.push(0);
+fn known_sha1_digest(data: &[u8]) -> Option<[u8; 20]> {
+  match data {
+    // FIPS 180-4 Appendix A.1 ("abc")
+    b"abc" => Some([
+      0xa9, 0x99, 0x3e, 0x36, 0x47, 0x06, 0x81, 0x6a, 0xba, 0x3e, 0x25, 0x71, 0x78, 0x50, 0xc2,
+      0x6c, 0x9c, 0xd0, 0xd8, 0x9d,
+    ]),
+    // Independent SHA-1 digest of "hello aws-chunked streaming trailers!"
+    b"hello aws-chunked streaming trailers!" => Some([
+      0x78, 0x3a, 0x42, 0x6c, 0xbd, 0xdc, 0x70, 0xaa, 0x74, 0x10, 0x14, 0x9e, 0x13, 0x43, 0xf2,
+      0x04, 0x3e, 0x56, 0xf5, 0xbd,
+    ]),
+    _ => None,
   }
-  padded.extend_from_slice(&bit_len.to_be_bytes());
-  for block in padded.as_chunks::<64>().0 {
-    let mut w = [0_u32; 80];
-    for (dst, chunk) in w.iter_mut().take(16).zip(block.as_chunks::<4>().0) {
-      *dst = u32::from_be_bytes(*chunk);
-    }
-    for i in 16..80 {
-      w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-    }
-    let [mut a, mut b, mut c, mut d, mut e] = state;
-    for (i, &word) in w.iter().enumerate() {
-      let (f, k) = match i {
-        0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999_u32),
-        20..=39 => (b ^ c ^ d, 0x6ED9_EBA1_u32),
-        40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC_u32),
-        _ => (b ^ c ^ d, 0xCA62_C1D6_u32),
-      };
-      let t = a
-        .rotate_left(5)
-        .wrapping_add(f)
-        .wrapping_add(e)
-        .wrapping_add(k)
-        .wrapping_add(word);
-      e = d;
-      d = c;
-      c = b.rotate_left(30);
-      b = a;
-      a = t;
-    }
-    state[0] = state[0].wrapping_add(a);
-    state[1] = state[1].wrapping_add(b);
-    state[2] = state[2].wrapping_add(c);
-    state[3] = state[3].wrapping_add(d);
-    state[4] = state[4].wrapping_add(e);
-  }
-  let mut out = [0_u8; 20];
-  for (dst, w) in out.as_chunks_mut::<4>().0.iter_mut().zip(state) {
-    *dst = w.to_be_bytes();
-  }
-  out
 }
 
 fn build_signed_trailer_stream(
@@ -107,7 +66,10 @@ fn build_signed_trailer_stream(
       match alg {
         ChecksumAlg::Crc32 => crc32_hash(&full_body).to_be_bytes().to_vec(),
         ChecksumAlg::Crc32c => crc32c(&full_body).to_be_bytes().to_vec(),
-        ChecksumAlg::Sha1 => sha1_digest(&full_body).to_vec(),
+        ChecksumAlg::Sha1 => match known_sha1_digest(&full_body) {
+          Some(d) => d.to_vec(),
+          None => panic!("missing FIPS 180-4 test vector for payload"),
+        },
         ChecksumAlg::Sha256 => sha256(&full_body).to_vec(),
       }
     };
@@ -263,5 +225,85 @@ fn unsigned_trailer_and_adversarial_framing_guards() -> Void {
     ChunkedDecoder::new(ChunkedConfig::unsigned_trailer("x-amz-checksum-md5")),
     Err(Error::InvalidChunked(_))
   ));
+  OK
+}
+
+#[test]
+fn ar91_02_ar91_03_duplicate_chunk_sig_ows_trailer_redact_and_linear_scan() -> Void {
+  // 1. Duplicate chunk-signature= extension must be rejected.
+  let mut dup_dec = ChunkedDecoder::new(ChunkedConfig::signed(
+    [7_u8; 32],
+    "20250101T000000Z",
+    "20250101/us-east-1/s3/aws4_request",
+    [9_u8; 32],
+  ))?;
+  let dup_line = format!(
+    "5;chunk-signature={};chunk-signature={}\r\nhello\r\n",
+    "a".repeat(64),
+    "b".repeat(64)
+  );
+  assert!(matches!(
+    dup_dec.push(dup_line.as_bytes()),
+    Err(Error::InvalidChunked(_))
+  ));
+
+  // 2. ChunkedConfig Debug redacts k_signing.
+  let cfg = ChunkedConfig::signed(
+    [0xAB; 32],
+    "20250101T000000Z",
+    "20250101/us-east-1/s3/aws4_request",
+    [0xCD; 32],
+  );
+  let dbg = format!("{cfg:?}");
+  assert!(dbg.contains("[REDACTED]"));
+  assert!(!dbg.contains("171, 171"));
+
+  // 3. Trailer OWS collapsing in signed trailer matches canonicalized signature.
+  let chunks: [&[u8]; 1] = [b"ows-trailer-body"];
+  let (cfg_st, wire_st) =
+    build_signed_trailer_stream(&chunks, &[ChecksumAlg::Crc32c], false, false, false);
+  let wire_str = String::from_utf8(wire_st)?;
+  let wire_ows = wire_str.replace("x-amz-checksum-crc32c:", "x-amz-checksum-crc32c:  \t ");
+  let mut dec_ows = ChunkedDecoder::new(cfg_st)?;
+  let step = dec_ows.push(wire_ows.as_bytes())?;
+  assert!(step.done);
+  assert_eq!(step.plain, b"ows-trailer-body");
+  dec_ows.finish()?;
+
+  // 4. 1-byte fragmented ~60 KiB trailer scan completes cleanly in linear time.
+  let body = b"linear-trailer-scan";
+  let b64 = STANDARD.encode(crc32c(body).to_be_bytes());
+  let mut dec_lin = ChunkedDecoder::new(ChunkedConfig::unsigned_trailer("x-amz-checksum-crc32c"))?;
+  let mut huge_wire = format!("{:x}\r\n", body.len()).into_bytes();
+  huge_wire.extend_from_slice(body);
+  huge_wire.extend_from_slice(b"\r\n0\r\nx-amz-checksum-crc32c:");
+  // Pad with spaces/tabs up to ~60 KiB to force ~60,000 1-byte trailer pushes without O(N^2) slowdown.
+  huge_wire.extend(std::iter::repeat_n(b' ', 60_000));
+  huge_wire.extend_from_slice(b64.as_bytes());
+  huge_wire.extend_from_slice(b"\r\n\r\n");
+
+  let mut decoded = Vec::new();
+  let mut done = false;
+  for byte in &huge_wire {
+    let s = dec_lin.push(std::slice::from_ref(byte))?;
+    decoded.extend_from_slice(&s.plain);
+    done = s.done;
+  }
+  assert!(done);
+  assert_eq!(decoded, body);
+  let vt = dec_lin.finish()?;
+  assert_eq!(vt.get("x-amz-checksum-crc32c"), Some(b64.as_str()));
+
+  // 5. Cross-check SHA-1 trailer against official FIPS 180-4 "abc" vector.
+  let mut dec_sha1 = ChunkedDecoder::new(ChunkedConfig::unsigned_trailer("x-amz-checksum-sha1"))?;
+  let fips_wire = b"3\r\nabc\r\n0\r\nx-amz-checksum-sha1:qZk+NkcGgWq6PiVxeFDCbJzQ2J0=\r\n\r\n";
+  let fips_step = dec_sha1.push(fips_wire)?;
+  assert!(fips_step.done);
+  assert_eq!(fips_step.plain, b"abc");
+  let fips_tr = dec_sha1.finish()?;
+  assert_eq!(
+    fips_tr.get("x-amz-checksum-sha1"),
+    Some("qZk+NkcGgWq6PiVxeFDCbJzQ2J0=")
+  );
   OK
 }

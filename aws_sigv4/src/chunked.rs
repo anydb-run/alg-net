@@ -1,15 +1,18 @@
-use core::{fmt::Write as _, mem::replace, str::from_utf8};
+use core::{fmt, mem::replace, str::from_utf8};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use crc32c_simd::Crc32cHasher;
 use crc32fast::Hasher as Crc32Hasher;
-use pg_bytea::encode_hex;
 use sha2::{Digest as _, Sha256};
 
 use crate::{
   Error, Result,
-  crypto::{EMPTY_SHA256_HEX, ct_eq, hmac_sha256, parse_sha256_hex, sha256_hex},
+  crypto::{
+    EMPTY_SHA256_HEX, ct_eq, encode_hex_32, hmac_sha256_parts, parse_sha256_hex, sha256_hex,
+    wipe_bytes,
+  },
   sha1::Sha1,
+  uri::collapse_ows,
 };
 
 const CHUNK_HDR_MAX_BYTES: usize = 16 * 1024;
@@ -111,7 +114,7 @@ impl TrailerHasher {
 }
 
 /// Configuration for [`ChunkedDecoder`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ChunkedConfig {
   /// Streaming mode (`Signed`, `SignedTrailer`, or `UnsignedTrailer`).
   pub kind: StreamingKind,
@@ -125,6 +128,18 @@ pub struct ChunkedConfig {
   pub scope: String,
   /// 32-byte seed signature returned by `verify_request`.
   pub seed_sig: [u8; 32],
+}
+
+impl fmt::Debug for ChunkedConfig {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("ChunkedConfig")
+      .field("kind", &self.kind)
+      .field("trailer_header", &self.trailer_header)
+      .field("k_signing", &"[REDACTED]")
+      .field("amz_date", &self.amz_date)
+      .field("scope", &self.scope)
+      .finish_non_exhaustive()
+  }
 }
 
 impl ChunkedConfig {
@@ -229,11 +244,20 @@ pub struct ChunkedDecoder {
   k_signing: [u8; 32],
   amz_date: String,
   scope: String,
-  prev_sig: String,
+  prev_sig: [u8; 64],
   trailer_hashers: Vec<(String, ChecksumAlg, TrailerHasher)>,
   verified_trailers: VerifiedTrailers,
   buf: Vec<u8>,
+  trailer_line_start: usize,
+  trailer_scan_off: usize,
   phase: Phase,
+}
+
+impl Drop for ChunkedDecoder {
+  fn drop(&mut self) {
+    wipe_bytes(&mut self.k_signing);
+    wipe_bytes(&mut self.prev_sig);
+  }
 }
 
 impl ChunkedDecoder {
@@ -274,10 +298,12 @@ impl ChunkedDecoder {
       k_signing: cfg.k_signing,
       amz_date: cfg.amz_date,
       scope: cfg.scope,
-      prev_sig: encode_hex(&cfg.seed_sig),
+      prev_sig: encode_hex_32(&cfg.seed_sig),
       trailer_hashers,
       verified_trailers: VerifiedTrailers::default(),
       buf: Vec::new(),
+      trailer_line_start: 0,
+      trailer_scan_off: 0,
       phase: Phase::NeedHeader,
     })
   }
@@ -393,7 +419,7 @@ impl ChunkedDecoder {
             }
             self.buf.clear();
             let digest_bytes: [u8; 32] = chunk_hasher.finalize().into();
-            let digest_hex = encode_hex(&digest_bytes);
+            let digest_hex = encode_hex_32(&digest_bytes);
             self.verify_chunk_sig(&digest_hex, chunk_sig.as_deref())?;
             self.phase = Phase::NeedHeader;
           }
@@ -426,7 +452,11 @@ impl ChunkedDecoder {
             }
             self.buf.extend_from_slice(cur);
             cur = &[];
-            if let Some(end_off) = scan_trailer_end(&self.buf) {
+            if let Some(end_off) = scan_trailer_end(
+              &self.buf,
+              &mut self.trailer_line_start,
+              &mut self.trailer_scan_off,
+            ) {
               if end_off != self.buf.len() {
                 return Err(Error::InvalidChunked(
                   "malformed or trailing bytes after aws-chunked trailers",
@@ -452,7 +482,7 @@ impl ChunkedDecoder {
   /// Finalizes decoding at EOF and returns verified trailer checksums.
   pub fn finish(self) -> Result<VerifiedTrailers> {
     match self.phase {
-      Phase::Done => Ok(self.verified_trailers),
+      Phase::Done => Ok(self.verified_trailers.clone()),
       Phase::NeedHeader => Err(Error::InvalidChunked(if self.buf.is_empty() {
         "missing zero-length terminating aws-chunked chunk"
       } else {
@@ -472,10 +502,15 @@ impl ChunkedDecoder {
       from_utf8(raw_line).map_err(|_| Error::InvalidChunked("non-UTF-8 aws-chunked header"))?;
     let (len_hex, chunk_sig) = match line.split_once(';') {
       Some((len_s, ext)) => {
-        let sig = ext
-          .split(';')
-          .find_map(|p| p.trim().strip_prefix("chunk-signature="))
-          .map(str::trim);
+        let mut sig: Option<&str> = None;
+        for param in ext.split(';') {
+          if let Some(val) = param.trim().strip_prefix("chunk-signature=") {
+            if sig.is_some() {
+              return Err(Error::InvalidChunked("duplicate chunk-signature extension"));
+            }
+            sig = Some(val.trim());
+          }
+        }
         (len_s.trim(), sig)
       }
       None => (line.trim(), None),
@@ -488,7 +523,9 @@ impl ChunkedDecoder {
     let chunk_sig_owned = chunk_sig.map(str::to_owned);
 
     if chunk_len == 0 {
-      self.verify_chunk_sig(EMPTY_SHA256_HEX, chunk_sig_owned.as_deref())?;
+      self.verify_chunk_sig(EMPTY_SHA256_HEX.as_bytes(), chunk_sig_owned.as_deref())?;
+      self.trailer_line_start = 0;
+      self.trailer_scan_off = 0;
       self.phase = Phase::InTrailers;
       return Ok(());
     }
@@ -516,7 +553,7 @@ impl ChunkedDecoder {
     Ok(())
   }
 
-  fn verify_chunk_sig(&mut self, digest_hex: &str, provided: Option<&str>) -> Result<()> {
+  fn verify_chunk_sig(&mut self, digest_hex: &[u8], provided: Option<&str>) -> Result<()> {
     if !matches!(
       self.kind,
       StreamingKind::Signed | StreamingKind::SignedTrailer
@@ -533,17 +570,27 @@ impl ChunkedDecoder {
         "aws-chunked chunk signature mismatch",
       ));
     };
-    let sts = format!(
-      "AWS4-HMAC-SHA256-PAYLOAD\n{}\n{}\n{}\n{EMPTY_SHA256_HEX}\n{digest_hex}",
-      self.amz_date, self.scope, self.prev_sig
+    let expected_bytes = hmac_sha256_parts(
+      &self.k_signing,
+      &[
+        b"AWS4-HMAC-SHA256-PAYLOAD\n",
+        self.amz_date.as_bytes(),
+        b"\n",
+        self.scope.as_bytes(),
+        b"\n",
+        &self.prev_sig,
+        b"\n",
+        EMPTY_SHA256_HEX.as_bytes(),
+        b"\n",
+        digest_hex,
+      ],
     );
-    let expected_bytes = hmac_sha256(&self.k_signing, sts.as_bytes());
     if !ct_eq(&expected_bytes, &provided_bytes) {
       return Err(Error::SignatureDoesNotMatch(
         "aws-chunked chunk signature mismatch",
       ));
     }
-    self.prev_sig = encode_hex(&expected_bytes);
+    self.prev_sig = encode_hex_32(&expected_bytes);
     Ok(())
   }
 
@@ -567,7 +614,7 @@ impl ChunkedDecoder {
         ));
       };
       let name = raw_k.trim().to_ascii_lowercase();
-      let val = raw_v.trim().to_owned();
+      let val = collapse_ows(raw_v);
       if name == "x-amz-trailer-signature" {
         if self.kind != StreamingKind::SignedTrailer || trailer_sig.is_some() {
           return Err(Error::InvalidChunked(
@@ -598,11 +645,11 @@ impl ChunkedDecoder {
 
     let hashers = core::mem::take(&mut self.trailer_hashers);
     for (name, alg, hasher) in hashers {
-      let val = parsed
-        .iter()
-        .find(|(k, _)| k == &name)
-        .map(|(_, v)| v.as_str())
-        .unwrap_or_default();
+      let Some((_, val)) = parsed.iter().find(|(k, _)| k == &name) else {
+        return Err(Error::InvalidChunked(
+          "missing declared checksum in aws-chunked trailers",
+        ));
+      };
       let provided_raw = STANDARD
         .decode(val.as_bytes())
         .ok()
@@ -630,14 +677,25 @@ impl ChunkedDecoder {
       parsed.sort_by(|a, b| a.0.cmp(&b.0));
       let mut canon = String::new();
       for (k, v) in &parsed {
-        let _ = writeln!(canon, "{k}:{v}");
+        canon.push_str(k);
+        canon.push(':');
+        canon.push_str(v);
+        canon.push('\n');
       }
       let trailer_hash = sha256_hex(canon.as_bytes());
-      let sts = format!(
-        "AWS4-HMAC-SHA256-TRAILER\n{}\n{}\n{}\n{trailer_hash}",
-        self.amz_date, self.scope, self.prev_sig
+      let expected = hmac_sha256_parts(
+        &self.k_signing,
+        &[
+          b"AWS4-HMAC-SHA256-TRAILER\n",
+          self.amz_date.as_bytes(),
+          b"\n",
+          self.scope.as_bytes(),
+          b"\n",
+          &self.prev_sig,
+          b"\n",
+          trailer_hash.as_bytes(),
+        ],
       );
-      let expected = hmac_sha256(&self.k_signing, sts.as_bytes());
       if !ct_eq(&expected, &provided_sig) {
         return Err(Error::SignatureDoesNotMatch(
           "aws-chunked trailer signature mismatch",
@@ -652,13 +710,21 @@ impl ChunkedDecoder {
   }
 }
 
-fn scan_trailer_end(buf: &[u8]) -> Option<usize> {
-  let mut off = 0_usize;
-  while let Some(rel) = buf[off..].windows(2).position(|w| w == b"\r\n") {
-    if rel == 0 {
-      return Some(off + 2);
+fn scan_trailer_end(buf: &[u8], line_start: &mut usize, scan_off: &mut usize) -> Option<usize> {
+  while *scan_off < buf.len() {
+    if let Some(rel) = buf[*scan_off..].windows(2).position(|w| w == b"\r\n") {
+      let crlf_pos = *scan_off + rel;
+      let next_line = crlf_pos + 2;
+      let is_empty_line = crlf_pos == *line_start;
+      *line_start = next_line;
+      *scan_off = next_line;
+      if is_empty_line {
+        return Some(next_line);
+      }
+    } else {
+      *scan_off = buf.len().saturating_sub(1);
+      break;
     }
-    off += rel + 2;
   }
   None
 }

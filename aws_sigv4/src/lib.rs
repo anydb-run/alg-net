@@ -24,9 +24,9 @@ pub use sign::{
   verify_post_policy,
 };
 pub use sigv4::{
-  CanonicalInput, HeaderLookup, MAX_PRESIGN_EXPIRES_SEC, ParsedSigV4, STREAMING_SIGNED,
-  STREAMING_SIGNED_TRAILER, STREAMING_UNSIGNED_TRAILER, UNSIGNED_PAYLOAD, parse_request,
-  verify_request,
+  CanonicalInput, HeaderLookup, MAX_PRESIGN_EXPIRES_SEC, MAX_SIGNED_HEADERS_BYTES,
+  MAX_SIGNED_HEADERS_COUNT, ParsedSigV4, STREAMING_SIGNED, STREAMING_SIGNED_TRAILER,
+  STREAMING_UNSIGNED_TRAILER, UNSIGNED_PAYLOAD, parse_request, verify_request,
 };
 pub use uri::{
   canonical_query_string, canonical_uri, collapse_ows, percent_decode, split_raw_query, uri_encode,

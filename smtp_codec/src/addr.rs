@@ -1,6 +1,6 @@
 //! RFC 5321 mailbox validation, domain normalization, and address splitting.
 
-use alloc::string::String;
+use alloc::{borrow::ToOwned, format, string::String};
 use core::{
   net::{Ipv4Addr, Ipv6Addr},
   str::FromStr,
@@ -15,7 +15,7 @@ pub const MAX_ADDR_BYTE: usize = 254;
 /// RFC 1035 maximum normalized hostname byte length without trailing root dot.
 const MAX_HOST_BYTE: usize = 253;
 
-/// Splits a quoted RFC 5321 local-part (`"..."@domain`) into `(local, domain)`.
+/// Splits a non-empty quoted RFC 5321 local-part (`"..."@domain`) into `(local, domain)`.
 fn split_quoted_local(addr: &str) -> Option<(&str, &str)> {
   let bytes = addr.as_bytes();
   if bytes.first() != Some(&b'"') {
@@ -39,7 +39,7 @@ fn split_quoted_local(addr: &str) -> Option<(&str, &str)> {
       continue;
     }
     if b == b'"' {
-      if idx + 1 < bytes.len() && bytes[idx + 1] == b'@' {
+      if idx > 1 && idx + 1 < bytes.len() && bytes[idx + 1] == b'@' {
         let at = idx + 1;
         return Some((&addr[..at], &addr[at + 1..]));
       }
@@ -151,9 +151,9 @@ pub fn is_valid_domain_or_literal(domain: &str) -> bool {
   has_valid_domain_labels(domain)
 }
 
-/// Normalizes a DNS domain name to lowercase without trailing dots, rejecting malformed inputs.
+/// Normalizes a DNS domain name to lowercase, stripping at most one trailing root dot.
 pub fn normalize_domain(raw: &str) -> Option<String> {
-  let trimmed = raw.trim_end_matches('.');
+  let trimmed = raw.strip_suffix('.').unwrap_or(raw);
   if trimmed.is_empty() || trimmed.len() > MAX_HOST_BYTE {
     return None;
   }
@@ -163,10 +163,31 @@ pub fn normalize_domain(raw: &str) -> Option<String> {
   Some(trimmed.to_ascii_lowercase())
 }
 
+/// Normalizes either a DNS domain name or an RFC 5321 `[IPv4]` / `[IPv6:...]` address literal.
+fn normalize_domain_or_literal(domain: &str) -> Option<String> {
+  if domain.is_empty() || domain.len() > MAX_DOMAIN_BYTE {
+    return None;
+  }
+  if let Some(inner) = domain.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+    if inner
+      .get(..5)
+      .is_some_and(|prefix| prefix.eq_ignore_ascii_case("IPv6:"))
+    {
+      let ip = Ipv6Addr::from_str(&inner[5..]).ok()?;
+      return Some(format!("[IPv6:{ip}]"));
+    }
+    let ip = Ipv4Addr::from_str(inner).ok()?;
+    return Some(format!("[{ip}]"));
+  }
+  normalize_domain(domain)
+}
+
 /// Splits and normalizes an email address into `(local_norm, domain_norm)` under RFC 5321 rules.
 ///
-/// Accepts optional surrounding whitespace and `<...>` angle brackets, strips trailing root
-/// dots on the domain, and folds ASCII letters to lowercase.
+/// Accepts optional surrounding whitespace and `<...>` angle brackets. Unquoted local-parts are
+/// folded to ASCII lowercase, while quoted local-parts (`"..."`) preserve their original case.
+/// DNS domains strip at most one trailing root dot and fold to lowercase; `[IPv4]` and
+/// `[IPv6:...]` address literals are validated and canonicalized.
 pub fn split_mailbox_norm(raw: &str) -> Option<(String, String)> {
   let trimmed = raw.trim();
   let stripped = trimmed
@@ -174,23 +195,24 @@ pub fn split_mailbox_norm(raw: &str) -> Option<(String, String)> {
     .and_then(|inner| inner.strip_suffix('>'))
     .unwrap_or(trimmed)
     .trim();
-  let (local, domain) = if stripped.as_bytes().first() == Some(&b'"') {
-    split_quoted_local(stripped)?
+  let (local_norm, domain) = if stripped.as_bytes().first() == Some(&b'"') {
+    let (local, domain) = split_quoted_local(stripped)?;
+    (local.to_owned(), domain)
   } else {
     let (local, domain) = stripped.split_once('@')?;
     if !is_valid_unquoted_local(local) {
       return None;
     }
-    (local, domain)
+    (local.to_ascii_lowercase(), domain)
   };
-  if local.is_empty() || local.len() > MAX_LOCAL_BYTE {
+  if local_norm.is_empty() || local_norm.len() > MAX_LOCAL_BYTE {
     return None;
   }
-  let domain_norm = normalize_domain(domain)?;
-  if local.len() + 1 + domain_norm.len() > MAX_ADDR_BYTE {
+  let domain_norm = normalize_domain_or_literal(domain)?;
+  if local_norm.len() + 1 + domain_norm.len() > MAX_ADDR_BYTE {
     return None;
   }
-  Some((local.to_ascii_lowercase(), domain_norm))
+  Some((local_norm, domain_norm))
 }
 
 /// Extracts the domain portion of an email address, if present.

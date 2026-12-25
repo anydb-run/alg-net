@@ -15,6 +15,15 @@ fn reply_parsing_sanitization_and_formatting() {
   assert_eq!(parse_reply_code("25a OK"), None);
   assert_eq!(parse_reply_code("250Xbad"), None);
 
+  // Reject bare CR/LF, double CRLF, embedded CR/LF injection, and control bytes.
+  assert_eq!(parse_reply_code("250 OK\r250 injected\r\n"), None);
+  assert_eq!(parse_reply_code("250 OK\n250 injected\r\n"), None);
+  assert_eq!(parse_reply_code("250 OK\n"), None);
+  assert_eq!(parse_reply_code("250 OK\r"), None);
+  assert_eq!(parse_reply_code("250 OK\r\n\r\n"), None);
+  assert_eq!(parse_reply_code("250 OK\x00\r\n"), None);
+  assert_eq!(parse_reply_code("250 OK\x07\r\n"), None);
+
   assert_eq!(
     sanitize_reply_msg("ok\r\n250 injected\x00\x1b!"),
     "ok  250 injected!"

@@ -1,6 +1,12 @@
 //! Zero-regex, zero-allocation SMTP bounce semantic classifier.
 
-use crate::code::{EnhancedCode, is_permanent_status, parse_enhanced_code};
+use crate::{
+  code::{EnhancedCode, is_permanent_status, is_success_status, parse_enhanced_code, prefix_bound},
+  pattern::{
+    HIT_DNS, HIT_INVALID_RCPT, HIT_IP_REP, HIT_MAILBOX_FULL, HIT_MAILBOX_UNAVAILABLE, HIT_QUOTA,
+    HIT_RATE_LIMIT, HIT_RDNS, HIT_SPAM, HIT_TLS, HIT_TOO_MANY_RCPT, scan_keywords,
+  },
+};
 
 /// Semantic bounce classification guiding retry, batch splitting, and source switching.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -9,7 +15,7 @@ pub enum BounceClass {
   InvalidRecipient,
   /// Recipient mailbox is over storage quota.
   MailboxFull,
-  /// Message exceeds receiver size or policy quota limits.
+  /// Message exceeds receiver size or sending/policy quota limits.
   QuotaExceeded,
   /// Rejected due to spam content or authentication policy (SPF/DKIM/DMARC).
   SpamBlock,
@@ -74,7 +80,7 @@ impl BounceClass {
 pub enum BounceAction {
   /// Transient failure suitable for scheduled retry with jittered backoff.
   Retryable,
-  /// Transient batch-size rejection requiring recipient batch splitting.
+  /// Batch-size rejection requiring recipient batch splitting.
   SplitRecipients,
   /// Source IP/host health failure warranting cooldown, retirement, or source switching.
   SwitchSource,
@@ -105,7 +111,12 @@ pub struct BounceVerdict {
   pub action: BounceAction,
   /// Parsed RFC 3463 `(class, subject, detail)` tuple when present.
   pub enhanced: Option<(u8, u16, u16)>,
-  /// Whether the failure is permanent (`5xx`, `5.y.z`, or inherently permanent bounce).
+  /// Whether the SMTP/enhanced status class is permanent (`5xx` / `5.y.z`) for the chosen action.
+  ///
+  /// For [`BounceAction::SwitchSource`] (`RdnsRejected`, `IpReputation`), this is orthogonal to
+  /// message retryability and indicates whether the source IP rejection itself is permanent (`5xx`)
+  /// versus transient (`4xx`). For [`BounceAction::SplitRecipients`] (`TooManyRecipients`), batch
+  /// splitting is recoverable, so `permanent` is `false` even on `553`/`5.5.3`.
   pub permanent: bool,
   /// Whether receiver rate throttling / shaper tightening is warranted.
   pub throttle: bool,
@@ -124,40 +135,23 @@ impl BounceVerdict {
 }
 
 #[inline]
-fn contains_ascii_ci(haystack: &[u8], needle_lower: &[u8]) -> bool {
-  if needle_lower.is_empty() {
-    return true;
-  }
-  haystack
-    .windows(needle_lower.len())
-    .any(|window| window.eq_ignore_ascii_case(needle_lower))
-}
-
-#[inline]
-fn contains_any_ascii_ci(haystack: &[u8], needle_li: &[&str]) -> bool {
-  needle_li
-    .iter()
-    .any(|needle| contains_ascii_ci(haystack, needle.as_bytes()))
-}
-
-#[inline]
 const fn verdict(
   class: BounceClass,
   action: BounceAction,
   enhanced: Option<(u8, u16, u16)>,
-  perm: bool,
+  permanent: bool,
   throttle: bool,
 ) -> BounceVerdict {
   BounceVerdict {
     class,
     action,
     enhanced,
-    permanent: perm || matches!(action, BounceAction::PermanentBounce),
+    permanent,
     throttle,
   }
 }
 
-/// Classifies an SMTP reply using RFC 3463 codes and provider diagnostic keywords.
+/// Classifies an SMTP reply using RFC 3463 codes and bounded single-pass diagnostic matching.
 #[must_use]
 pub fn classify_bounce(
   smtp_code: Option<u16>,
@@ -167,23 +161,21 @@ pub fn classify_bounce(
   let enhanced = enhanced_code
     .and_then(parse_enhanced_code)
     .or_else(|| parse_enhanced_code(diagnostic));
-  let diag = diagnostic.as_bytes();
-  let perm = is_permanent_status(smtp_code, enhanced);
+  if is_success_status(smtp_code, enhanced) {
+    return verdict(
+      BounceClass::TransientOther,
+      BounceAction::Retryable,
+      enhanced,
+      false,
+      false,
+    );
+  }
 
-  if contains_any_ascii_ci(
-    diag,
-    &[
-      "reverse dns",
-      "rdns",
-      "ptr record",
-      "cannot find your hostname",
-      "client host rejected: cannot find",
-      "4.7.25",
-      "5.7.25",
-      "helo command rejected",
-    ],
-  ) || matches!(enhanced, Some((_, 7, 25)))
-  {
+  let diag = prefix_bound(diagnostic).as_bytes();
+  let perm = is_permanent_status(smtp_code, enhanced);
+  let hits = scan_keywords(diag);
+
+  if (hits & HIT_RDNS) != 0 || matches!(enhanced, Some((_, 7, 25))) {
     return verdict(
       BounceClass::RdnsRejected,
       BounceAction::SwitchSource,
@@ -193,33 +185,17 @@ pub fn classify_bounce(
     );
   }
 
-  if matches!(enhanced, Some((_, 5, 3))) || contains_any_ascii_ci(diag, &["too many recipients"]) {
+  if (hits & HIT_TOO_MANY_RCPT) != 0 || matches!(enhanced, Some((_, 5, 3))) {
     return verdict(
       BounceClass::TooManyRecipients,
       BounceAction::SplitRecipients,
       enhanced,
-      perm,
+      false,
       false,
     );
   }
 
-  if contains_any_ascii_ci(
-    diag,
-    &[
-      "spamhaus",
-      "barracuda",
-      "dnsbl",
-      "rbl",
-      "ip reputation",
-      "poor reputation",
-      "blocked using",
-      "client host rejected",
-      "ip rejected",
-      "blacklist",
-      "blocklist",
-      "network is blocked",
-    ],
-  ) {
+  if (hits & HIT_IP_REP) != 0 {
     return verdict(
       BounceClass::IpReputation,
       if perm {
@@ -233,57 +209,35 @@ pub fn classify_bounce(
     );
   }
 
-  if contains_any_ascii_ci(
-    diag,
-    &[
-      "rate limit",
-      "too many connections",
-      "too many messages",
-      "throttl",
-      "try again later",
-      "greylist",
-      "unsolicited rate",
-      "4.7.28",
-    ],
-  ) || matches!(enhanced, Some((4, 7, 0 | 1 | 28)) | Some((4, 2, 1)))
+  if (hits & HIT_RATE_LIMIT) != 0 || matches!(enhanced, Some((4, 7, 0 | 1 | 28)) | Some((4, 2, 1)))
   {
     return verdict(
       BounceClass::RateLimited,
       BounceAction::Retryable,
       enhanced,
-      perm,
+      false,
       true,
     );
   }
 
   if matches!(enhanced, Some((5, 1, 1..=10)))
-    || contains_any_ascii_ci(
-      diag,
-      &[
-        "user unknown",
-        "no such user",
-        "does not exist",
-        "unknown user",
-        "mailbox unavailable",
-        "recipient address rejected",
-        "recipient address is suppressed",
-        "account has been disabled",
-        "bad destination mailbox",
-      ],
-    )
+    || (hits & HIT_INVALID_RCPT) != 0
+    || (perm && (hits & HIT_MAILBOX_UNAVAILABLE) != 0)
   {
     return verdict(
       BounceClass::InvalidRecipient,
-      BounceAction::PermanentBounce,
+      if perm {
+        BounceAction::PermanentBounce
+      } else {
+        BounceAction::Retryable
+      },
       enhanced,
       perm,
       false,
     );
   }
 
-  if matches!(enhanced, Some((_, 2, 2)))
-    || contains_any_ascii_ci(diag, &["mailbox full", "over quota", "quota exceeded"])
-  {
+  if (hits & HIT_MAILBOX_FULL) != 0 || matches!(enhanced, Some((_, 2, 2))) {
     return verdict(
       BounceClass::MailboxFull,
       if perm {
@@ -297,24 +251,21 @@ pub fn classify_bounce(
     );
   }
 
-  if matches!(enhanced, Some((_, 2, 3)) | Some((_, 3, 4)))
-    || contains_any_ascii_ci(
-      diag,
-      &["message too large", "size limit", "exceeds fixed maximum"],
-    )
-  {
+  if (hits & HIT_QUOTA) != 0 || matches!(enhanced, Some((_, 2, 3)) | Some((_, 3, 4))) {
     return verdict(
       BounceClass::QuotaExceeded,
-      BounceAction::PermanentBounce,
+      if perm {
+        BounceAction::PermanentBounce
+      } else {
+        BounceAction::Retryable
+      },
       enhanced,
       perm,
       false,
     );
   }
 
-  if matches!(enhanced, Some((_, 7, 5)))
-    || contains_any_ascii_ci(diag, &["starttls", "tls required", "certificate"])
-  {
+  if (hits & HIT_TLS) != 0 || matches!(enhanced, Some((_, 7, 5))) {
     return verdict(
       BounceClass::TlsError,
       if perm {
@@ -328,18 +279,7 @@ pub fn classify_bounce(
     );
   }
 
-  if matches!(enhanced, Some((_, 4, 3 | 4)))
-    || contains_any_ascii_ci(
-      diag,
-      &[
-        "nxdomain",
-        "no mx",
-        "mx record",
-        "host not found",
-        "name service error",
-      ],
-    )
-  {
+  if (hits & HIT_DNS) != 0 || matches!(enhanced, Some((_, 4, 3 | 4))) {
     return verdict(
       BounceClass::DnsFailure,
       if perm {
@@ -353,19 +293,7 @@ pub fn classify_bounce(
     );
   }
 
-  if matches!(enhanced, Some((_, 7, 1 | 26)))
-    || contains_any_ascii_ci(
-      diag,
-      &[
-        "spam",
-        "dmarc",
-        "dkim",
-        "spf",
-        "unauthenticated",
-        "policy rejection",
-      ],
-    )
-  {
+  if (hits & HIT_SPAM) != 0 || matches!(enhanced, Some((_, 7, 1 | 26))) {
     return verdict(
       BounceClass::SpamBlock,
       if perm {

@@ -50,11 +50,9 @@ pub fn uri_encode(raw: &str, encode_slash: bool) -> String {
   out
 }
 
-/// Collapses runs of ASCII space and tab into a single space after trimming edges.
-#[must_use]
-pub fn collapse_ows(raw: &str) -> String {
+/// Appends `raw` with trimmed edges and collapsed runs of ASCII space/tab into `out`.
+pub(crate) fn push_collapsed_ows(out: &mut String, raw: &str) {
   let trimmed = raw.trim();
-  let mut out = String::with_capacity(trimmed.len());
   let mut prev_space = false;
   for ch in trimmed.chars() {
     if ch == ' ' || ch == '\t' {
@@ -67,6 +65,14 @@ pub fn collapse_ows(raw: &str) -> String {
       prev_space = false;
     }
   }
+}
+
+/// Collapses runs of ASCII space and tab into a single space after trimming edges.
+#[must_use]
+pub fn collapse_ows(raw: &str) -> String {
+  let trimmed = raw.trim();
+  let mut out = String::with_capacity(trimmed.len());
+  push_collapsed_ows(&mut out, trimmed);
   out
 }
 

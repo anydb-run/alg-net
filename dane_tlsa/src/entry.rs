@@ -149,3 +149,105 @@ pub fn matches_tlsa(entry: &TlsaEntry, cert_der: &[u8]) -> bool {
     _ => false,
   }
 }
+
+/// Per-certificate lazy cache avoiding repeated SPKI extraction and SHA-256/SHA-512
+/// hashing when multiple `TLSA` entries are evaluated against the same certificate.
+pub(crate) struct CertDigestCache<'a> {
+  cert_der: &'a [u8],
+  spki: Option<Option<&'a [u8]>>,
+  cert_sha256: Option<[u8; SHA256_DIGEST_LEN]>,
+  cert_sha512: Option<[u8; SHA512_DIGEST_LEN]>,
+  spki_sha256: Option<Option<[u8; SHA256_DIGEST_LEN]>>,
+  spki_sha512: Option<Option<[u8; SHA512_DIGEST_LEN]>>,
+}
+
+impl<'a> CertDigestCache<'a> {
+  #[inline]
+  pub(crate) const fn new(cert_der: &'a [u8]) -> Self {
+    Self {
+      cert_der,
+      spki: None,
+      cert_sha256: None,
+      cert_sha512: None,
+      spki_sha256: None,
+      spki_sha512: None,
+    }
+  }
+
+  fn spki_der(&mut self) -> Option<&'a [u8]> {
+    if let Some(cached) = self.spki {
+      return cached;
+    }
+    let extracted = extract_spki_der(self.cert_der);
+    self.spki = Some(extracted);
+    extracted
+  }
+
+  pub(crate) fn matches(&mut self, entry: &TlsaEntry) -> bool {
+    match (entry.selector, entry.matching_type) {
+      (TLSA_SELECTOR_CERT, TLSA_MATCH_EXACT) => {
+        !entry.cert_data.is_empty() && self.cert_der == entry.cert_data.as_slice()
+      }
+      (TLSA_SELECTOR_CERT, TLSA_MATCH_SHA256) => {
+        if entry.cert_data.len() != SHA256_DIGEST_LEN {
+          return false;
+        }
+        let digest = self
+          .cert_sha256
+          .get_or_insert_with(|| Sha256::digest(self.cert_der).into());
+        digest.as_slice() == entry.cert_data.as_slice()
+      }
+      (TLSA_SELECTOR_CERT, TLSA_MATCH_SHA512) => {
+        if entry.cert_data.len() != SHA512_DIGEST_LEN {
+          return false;
+        }
+        let digest = self
+          .cert_sha512
+          .get_or_insert_with(|| Sha512::digest(self.cert_der).into());
+        digest.as_slice() == entry.cert_data.as_slice()
+      }
+      (TLSA_SELECTOR_SPKI, TLSA_MATCH_EXACT) => {
+        if entry.cert_data.is_empty() {
+          return false;
+        }
+        let Some(spki) = self.spki_der() else {
+          return false;
+        };
+        spki == entry.cert_data.as_slice()
+      }
+      (TLSA_SELECTOR_SPKI, TLSA_MATCH_SHA256) => {
+        if entry.cert_data.len() != SHA256_DIGEST_LEN {
+          return false;
+        }
+        let cached = if let Some(cached) = self.spki_sha256 {
+          cached
+        } else {
+          let computed = self.spki_der().map(|spki| Sha256::digest(spki).into());
+          self.spki_sha256 = Some(computed);
+          computed
+        };
+        let Some(digest) = cached else {
+          return false;
+        };
+        digest.as_slice() == entry.cert_data.as_slice()
+      }
+      (TLSA_SELECTOR_SPKI, TLSA_MATCH_SHA512) => {
+        if entry.cert_data.len() != SHA512_DIGEST_LEN {
+          return false;
+        }
+        let cached = if let Some(cached) = self.spki_sha512 {
+          cached
+        } else {
+          let computed = self.spki_der().map(|spki| Sha512::digest(spki).into());
+          self.spki_sha512 = Some(computed);
+          computed
+        };
+        let Some(digest) = cached else {
+          return false;
+        };
+        digest.as_slice() == entry.cert_data.as_slice()
+      }
+      _ => false,
+    }
+  }
+}

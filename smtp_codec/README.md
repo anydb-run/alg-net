@@ -11,12 +11,12 @@ Pure no-IO, `no_std` + `alloc` RFC 5321 / RFC 4616 SMTP command, envelope, mailb
 ## Features
 
 - Zero I/O, zero regex, `#![forbid(unsafe_code)]`, `#![no_std]` with `alloc` by default
-- Strict CRLF command-line parsing (`parse_cmd_line`) blocking bare `\r`, bare `\n`, and embedded line-break smuggling
-- RFC 5321 envelope path parsing (`parse_envelope_addr`) supporting null reverse-path `<>`, quoted local-parts with escaped characters, domainless `postmaster`, and `[IPv4]` / `[IPv6:...]` address literals
-- Strict ESMTP `MAIL FROM` parameter validation (`parse_mail_params`, `extract_size_param`, `has_rcpt_params`) rejecting duplicate `SIZE`/`BODY` tokens, overflow, and unsupported parameters
-- Canonical mailbox and DNS domain normalization (`split_mailbox_norm`, `normalize_domain`, `is_valid_mailbox`, `is_valid_domain_or_literal`, `split_email_domain`)
-- Multi-line reply parsing, CRLF injection sanitization, reply formatting, status-code clamping, and `EHLO` capability extraction (`parse_reply_code`, `sanitize_reply_msg`, `format_reply_line`, `parse_ehlo_caps`, `ehlo_has_starttls`)
-- Optional `auth` feature for RFC 4616 `AUTH PLAIN` decoding (`decode_auth_plain`, `decode_b64_raw`) with proxy authorization (`authzid != authcid`) rejected
+- Strict CRLF command-line parsing (`parse_cmd_line`, `parse_cmd_line_with_limit`) enforcing RFC 5321 §4.5.3.1.4 512-byte default line limit, ASCII-alphabetic verbs, and blocking bare `\r`, bare `\n`, `\0`, and embedded line-break smuggling
+- RFC 5321 envelope path parsing (`parse_envelope_addr`) supporting null reverse-path `<>`, non-empty quoted local-parts with escaped characters, domainless `postmaster`, and `[IPv4]` / `[IPv6:...]` address literals
+- Strict ESMTP `MAIL FROM` parameter validation (`parse_mail_params`, `extract_size_param`, `has_rcpt_params`) rejecting control characters, duplicate `SIZE`/`BODY` tokens, overflow, and unsupported parameters
+- Canonical mailbox and DNS domain normalization (`split_mailbox_norm`, `normalize_domain`, `is_valid_mailbox`, `is_valid_domain_or_literal`, `split_email_domain`) enforcing single trailing root dot stripping, case-preserving quoted local-parts, and canonicalized `[IPv4]` / `[IPv6:...]` literals
+- Multi-line reply parsing rejecting embedded CR/LF/control smuggling, reply sanitization and formatting, status-code clamping, and `EHLO` capability extraction (`parse_reply_code`, `sanitize_reply_msg`, `format_reply_line`, `parse_ehlo_caps`, `ehlo_has_starttls`)
+- Optional `auth` feature for bounded RFC 4616 `AUTH PLAIN` decoding (`decode_auth_plain`, `decode_b64_raw`, capped by `MAX_AUTH_B64_LEN`) with proxy authorization (`authzid != authcid`) rejected
 
 ## Usage Demo
 

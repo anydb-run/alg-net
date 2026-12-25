@@ -9,12 +9,11 @@ fn normalize_domain_and_literals() {
     normalize_domain("Worker.EXAMPLE."),
     Some(String::from("worker.example"))
   );
-  assert_eq!(
-    normalize_domain("sub-1.mail.example.."),
-    Some(String::from("sub-1.mail.example"))
-  );
+  // Reject double trailing dots (only a single root dot is allowed per RFC 1035).
+  assert_eq!(normalize_domain("sub-1.mail.example.."), None);
   assert_eq!(normalize_domain(""), None);
   assert_eq!(normalize_domain("."), None);
+  assert_eq!(normalize_domain(".."), None);
   assert_eq!(normalize_domain("-bad.example"), None);
   assert_eq!(normalize_domain("bad-.example"), None);
   assert_eq!(normalize_domain("a..b.example"), None);
@@ -58,12 +57,24 @@ fn mailbox_validation_and_normalization() {
     split_mailbox_norm("Alice+Tag@Example.COM"),
     Some((String::from("alice+tag"), String::from("example.com")))
   );
+  // Quoted local-parts preserve case; IPv4/IPv6 domain literals are canonicalized.
   assert_eq!(
-    split_mailbox_norm("<\"a>b\"@Example.Test.>"),
-    Some((String::from("\"a>b\""), String::from("example.test")))
+    split_mailbox_norm("<\"Alice>B\"@Example.Test.>"),
+    Some((String::from("\"Alice>B\""), String::from("example.test")))
+  );
+  assert_eq!(
+    split_mailbox_norm("<User@[192.0.2.1]>"),
+    Some((String::from("user"), String::from("[192.0.2.1]")))
+  );
+  assert_eq!(
+    split_mailbox_norm("User@[ipv6:2001:0db8::1]"),
+    Some((String::from("user"), String::from("[IPv6:2001:db8::1]")))
   );
 
-  // Reject malformed or overlong mailboxes and control characters.
+  // Reject empty quoted local-part and malformed/overlong mailboxes.
+  assert!(!is_valid_mailbox("\"\"@example.com"));
+  assert_eq!(split_mailbox_norm("\"\"@example.com"), None);
+  assert_eq!(split_mailbox_norm("bot@example.com.."), None);
   assert_eq!(split_mailbox_norm(""), None);
   assert_eq!(split_mailbox_norm("no-at-sign"), None);
   assert_eq!(split_mailbox_norm("a@b@c.test"), None);

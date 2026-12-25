@@ -2,6 +2,23 @@
 
 use core::fmt;
 
+/// Maximum diagnostic prefix length scanned by [`EnhancedCode::parse`] and `classify_bounce`.
+pub(crate) const MAX_SCAN_BYTES: usize = 1024;
+
+/// Truncates `text` to at most [`MAX_SCAN_BYTES`] on a valid UTF-8 character boundary.
+#[inline]
+#[must_use]
+pub(crate) fn prefix_bound(text: &str) -> &str {
+  if text.len() <= MAX_SCAN_BYTES {
+    return text;
+  }
+  let mut end = MAX_SCAN_BYTES;
+  while !text.is_char_boundary(end) {
+    end -= 1;
+  }
+  &text[..end]
+}
+
 /// Parsed RFC 3463 enhanced status code (`class.subject.detail`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct EnhancedCode {
@@ -29,10 +46,11 @@ impl EnhancedCode {
     }
   }
 
-  /// Parses the first RFC 3463 enhanced status code (`X.Y.Z` where `X` is `2`, `4`, or `5`).
+  /// Parses the first RFC 3463 enhanced status code (`X.Y.Z` where `X` is `2`, `4`, or `5`)
+  /// within the bounded prefix of `text`.
   #[must_use]
   pub fn parse(text: &str) -> Option<Self> {
-    for token in text.split(|ch: char| {
+    for token in prefix_bound(text).split(|ch: char| {
       ch.is_ascii_whitespace()
         || matches!(
           ch,
@@ -119,7 +137,8 @@ pub fn parse_enhanced_code(text: &str) -> Option<(u8, u16, u16)> {
   EnhancedCode::parse(text).map(EnhancedCode::as_tuple)
 }
 
-/// Determines whether an SMTP reply or enhanced status code indicates a permanent (`5xx`) failure.
+/// Determines whether an SMTP reply (`500..=599`) or enhanced status code (`5.y.z`)
+/// indicates a permanent failure.
 #[inline]
 #[must_use]
 pub(crate) const fn is_permanent_status(
@@ -127,10 +146,22 @@ pub(crate) const fn is_permanent_status(
   enhanced: Option<(u8, u16, u16)>,
 ) -> bool {
   match (smtp_code, enhanced) {
-    (Some(code), _) if code >= 500 => true,
-    (Some(code), _) if code >= 400 => false,
-    (None, Some((5, ..))) => true,
-    (None, Some((4, ..))) => false,
+    (Some(500..=599), _) => true,
+    (Some(400..=499), _) => false,
+    (_, Some((5, ..))) => true,
     _ => false,
   }
+}
+
+/// Returns `true` when the SMTP reply or enhanced status code represents a `2xx` success.
+#[inline]
+#[must_use]
+pub(crate) const fn is_success_status(
+  smtp_code: Option<u16>,
+  enhanced: Option<(u8, u16, u16)>,
+) -> bool {
+  matches!(
+    (smtp_code, enhanced),
+    (Some(200..=299), _) | (None, Some((2, ..)))
+  )
 }

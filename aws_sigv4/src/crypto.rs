@@ -1,7 +1,10 @@
-use core::sync::atomic::{Ordering, compiler_fence};
+use core::{
+  hint::black_box,
+  sync::atomic::{Ordering, compiler_fence},
+};
 
 use hmac::{Hmac, KeyInit as _, Mac as _};
-use pg_bytea::{decode_hex, encode_hex};
+use pg_bytea::{encode_hex, hex_digit, write_hex_to};
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
 
@@ -11,9 +14,10 @@ pub const EMPTY_SHA256_HEX: &str =
 
 const HMAC_BLOCK_LEN: usize = 64;
 
-fn wipe_bytes(buf: &mut [u8]) {
+pub(crate) fn wipe_bytes(buf: &mut [u8]) {
   buf.fill(0);
   compiler_fence(Ordering::SeqCst);
+  black_box(buf);
 }
 
 /// Computes the SHA-256 digest of `data`.
@@ -28,9 +32,20 @@ pub fn sha256_hex(data: &[u8]) -> String {
   encode_hex(&sha256(data))
 }
 
-/// Computes HMAC-SHA256 over `data` using `key` of arbitrary length.
+/// Encodes a 32-byte digest into a 64-byte lowercase hexadecimal stack array.
 #[must_use]
-pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+pub(crate) fn encode_hex_32(bytes: &[u8; 32]) -> [u8; 64] {
+  let mut out = [0_u8; 64];
+  let mut cur = out.as_mut_slice();
+  if write_hex_to(bytes, &mut cur).is_err() {
+    out.fill(0);
+  }
+  out
+}
+
+/// Computes HMAC-SHA256 over concatenated `parts` using `key` of arbitrary length without heap allocation.
+#[must_use]
+pub(crate) fn hmac_sha256_parts(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
   let mut key_block = [0_u8; HMAC_BLOCK_LEN];
   if key.len() > HMAC_BLOCK_LEN {
     let mut hashed: [u8; 32] = Sha256::digest(key).into();
@@ -41,8 +56,16 @@ pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
   }
   let mut mac = Hmac::<Sha256>::new(&key_block.into());
   wipe_bytes(&mut key_block);
-  mac.update(data);
+  for part in parts {
+    mac.update(part);
+  }
   mac.finalize().into_bytes().into()
+}
+
+/// Computes HMAC-SHA256 over `data` using `key` of arbitrary length.
+#[must_use]
+pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+  hmac_sha256_parts(key, &[data])
 }
 
 /// Constant-time equality check over byte slices.
@@ -52,14 +75,20 @@ pub fn ct_eq(left: &[u8], right: &[u8]) -> bool {
   left.len() == right.len() && bool::from(left.ct_eq(right))
 }
 
-/// Parses a 64-character hexadecimal SHA-256 digest into 32 bytes.
+/// Parses a 64-character hexadecimal SHA-256 digest into 32 bytes on the stack.
 #[must_use]
 pub fn parse_sha256_hex(raw: &str) -> Option<[u8; 32]> {
-  if raw.len() != 64 {
+  let bytes = raw.as_bytes();
+  if bytes.len() != 64 {
     return None;
   }
-  let decoded = decode_hex(raw.as_bytes()).ok()?;
-  decoded.try_into().ok()
+  let mut out = [0_u8; 32];
+  for (dst, pair) in out.iter_mut().zip(bytes.as_chunks::<2>().0) {
+    let hi = hex_digit(pair[0])?;
+    let lo = hex_digit(pair[1])?;
+    *dst = (hi << 4) | lo;
+  }
+  Some(out)
 }
 
 /// Derives the AWS SigV4 signing key `HMAC(HMAC(HMAC(HMAC("AWS4" + secret, date), region), service), "aws4_request")`.

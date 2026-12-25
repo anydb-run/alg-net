@@ -19,7 +19,7 @@ use rustls::{
   server::ParsedCertificate,
 };
 
-use crate::{TLSA_USAGE_DANE_EE, TLSA_USAGE_DANE_TA, TlsaEntry, matches_tlsa};
+use crate::{TLSA_USAGE_DANE_EE, TLSA_USAGE_DANE_TA, TlsaEntry, entry::CertDigestCache};
 
 /// Custom `rustls` [`ServerCertVerifier`] validating RFC 6698 / RFC 7672 `DANE-EE` (`3`)
 /// and `DANE-TA` (`2`) policies.
@@ -53,47 +53,63 @@ impl ServerCertVerifier for DaneCertVerifier {
     _ocsp_response: &[u8],
     now: UnixTime,
   ) -> CoreResult<ServerCertVerified, RustlsError> {
+    let mut ee_cache = CertDigestCache::new(end_entity.as_ref());
     if self
       .entry_li
       .iter()
       .filter(|entry| entry.usage == TLSA_USAGE_DANE_EE)
-      .any(|entry| matches_tlsa(entry, end_entity.as_ref()))
+      .any(|entry| ee_cache.matches(entry))
     {
       return Ok(ServerCertVerified::assertion());
     }
 
     let parsed_ee = ParsedCertificate::try_from(end_entity)?;
-    for entry in self
+    let has_ta = self
       .entry_li
       .iter()
-      .filter(|entry| entry.usage == TLSA_USAGE_DANE_TA)
-    {
-      for candidate in once(end_entity).chain(intermediate_li.iter()) {
-        if !matches_tlsa(entry, candidate.as_ref()) {
-          continue;
-        }
-        let mut root = RootCertStore::empty();
-        if root.add(candidate.clone().into_owned()).is_err() {
-          continue;
-        }
-        if verify_server_cert_signed_by_trust_anchor(
-          &parsed_ee,
-          &root,
-          intermediate_li,
-          now,
-          self.alg.all,
-        )
-        .is_ok()
-          && verify_server_name(&parsed_ee, server_name).is_ok()
-        {
+      .any(|entry| entry.usage == TLSA_USAGE_DANE_TA);
+    if !has_ta {
+      return Err(RustlsError::InvalidCertificate(
+        CertificateError::UnknownIssuer,
+      ));
+    }
+
+    let mut last_err: Option<RustlsError> = None;
+    for candidate in once(end_entity).chain(intermediate_li.iter()) {
+      let mut cache = CertDigestCache::new(candidate.as_ref());
+      let matched = self
+        .entry_li
+        .iter()
+        .filter(|entry| entry.usage == TLSA_USAGE_DANE_TA)
+        .any(|entry| cache.matches(entry));
+      if !matched {
+        continue;
+      }
+
+      let mut root = RootCertStore::empty();
+      if let Err(err) = root.add(candidate.clone().into_owned()) {
+        last_err = Some(err);
+        continue;
+      }
+      match verify_server_cert_signed_by_trust_anchor(
+        &parsed_ee,
+        &root,
+        intermediate_li,
+        now,
+        self.alg.all,
+      ) {
+        Ok(()) => {
+          verify_server_name(&parsed_ee, server_name)?;
           return Ok(ServerCertVerified::assertion());
         }
+        Err(err) => last_err = Some(err),
       }
     }
 
-    Err(RustlsError::InvalidCertificate(
-      CertificateError::UnknownIssuer,
-    ))
+    Err(match last_err {
+      Some(err) => err,
+      None => RustlsError::InvalidCertificate(CertificateError::UnknownIssuer),
+    })
   }
 
   fn verify_tls12_signature(

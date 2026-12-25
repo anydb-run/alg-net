@@ -3,8 +3,10 @@
 use aok::{OK, Void};
 use scram_sha256::{
   ChannelBinding, ClientExchange, ClientFinalMessage, ClientFirstMessage, Gs2CbindFlag,
-  SCRAM_DEFAULT_ITERATION, SCRAM_RAW_NONCE_LEN, SCRAM_SHA_256, SCRAM_SHA_256_PLUS, ScramError,
-  ServerExchange, ServerSecret, random_salt,
+  SCRAM_DEFAULT_ITERATION, SCRAM_MAX_CLIENT_FIRST_BARE_LEN, SCRAM_MAX_NONCE_LEN,
+  SCRAM_MAX_SIDE_NONCE_LEN, SCRAM_MAX_USERNAME_LEN, SCRAM_MIN_ITERATION, SCRAM_RAW_NONCE_LEN,
+  SCRAM_SHA_256, SCRAM_SHA_256_PLUS, ScramError, ServerExchange, ServerFirstMessage, ServerSecret,
+  random_salt,
 };
 
 #[test]
@@ -225,5 +227,126 @@ fn tampered_proof_and_server_signature_are_rejected() -> Void {
     client2.verify_server_final(&tampered_sfin),
     Err(ScramError::AuthFailed | ScramError::Base64)
   ));
+  OK
+}
+
+#[test]
+fn max_side_nonce_round_trip_and_limits() -> Void {
+  let salt = b"0123456789abcdef";
+  let secret = ServerSecret::from_password(b"pw", salt, SCRAM_DEFAULT_ITERATION)?;
+  let max_client_nonce = "c".repeat(SCRAM_MAX_SIDE_NONCE_LEN);
+  let max_server_nonce = "s".repeat(SCRAM_MAX_SIDE_NONCE_LEN);
+
+  // Max-length client nonce + max-length server nonce reaches SCRAM_MAX_NONCE_LEN and succeeds.
+  let mut server = ServerExchange::with_nonce_text(&secret, &max_server_nonce)?;
+  let mut client = ClientExchange::with_nonce_text("alice", "pw", &max_client_nonce)?;
+  let cf1 = client.first();
+  let sf = server.client_first(&cf1)?;
+  let parsed_sf = ServerFirstMessage::parse(&sf)?;
+  assert_eq!(parsed_sf.nonce.len(), SCRAM_MAX_NONCE_LEN);
+  let cf2 = client.final_message(&sf)?;
+  let parsed_cf2 = ClientFinalMessage::parse(&cf2)?;
+  assert_eq!(parsed_cf2.nonce.len(), SCRAM_MAX_NONCE_LEN);
+  let sfin = server.client_final(&cf2)?;
+  client.verify_server_final(&sfin)?;
+
+  // Max-length client nonce + random server nonce also succeeds.
+  let mut server_rand = ServerExchange::random(&secret)?;
+  let mut client_rand = ClientExchange::with_nonce_text("alice", "pw", &max_client_nonce)?;
+  let sf_rand = server_rand.client_first(&client_rand.first())?;
+  let cf_rand = client_rand.final_message(&sf_rand)?;
+  let sfin_rand = server_rand.client_final(&cf_rand)?;
+  client_rand.verify_server_final(&sfin_rand)?;
+
+  // Over-limit single-side nonce is rejected.
+  let too_long = "n".repeat(SCRAM_MAX_SIDE_NONCE_LEN + 1);
+  assert!(matches!(
+    ClientExchange::with_nonce_text("alice", "pw", &too_long),
+    Err(ScramError::BadMessage)
+  ));
+  assert!(matches!(
+    ServerExchange::with_nonce_text(&secret, &too_long),
+    Err(ScramError::BadMessage)
+  ));
+  assert!(matches!(
+    ClientFirstMessage::parse(&format!("n,,n=alice,r={too_long}")),
+    Err(ScramError::BadMessage)
+  ));
+  OK
+}
+
+#[test]
+fn init_client_final_preserves_init_state() -> Void {
+  let salt = b"0123456789abcdef";
+  let secret = ServerSecret::from_password(b"pw", salt, SCRAM_DEFAULT_ITERATION)?;
+  let mut server = ServerExchange::with_nonce_text(&secret, "srv")?;
+
+  // Calling client_final in Init state returns BadState without burning Init.
+  assert!(matches!(
+    server.client_final("garbage"),
+    Err(ScramError::BadState)
+  ));
+
+  let mut client = ClientExchange::with_nonce_text("alice", "pw", "cli")?;
+  let sf = server.client_first(&client.first())?;
+  let cf = client.final_message(&sf)?;
+  let sfin = server.client_final(&cf)?;
+  client.verify_server_final(&sfin)?;
+  OK
+}
+
+#[test]
+fn weak_iteration_oversized_username_and_unsafe_server_error_rejected() -> Void {
+  let salt = b"0123456789abcdef";
+  assert!(matches!(
+    ServerSecret::from_password(b"pw", salt, SCRAM_MIN_ITERATION - 1),
+    Err(ScramError::BadIterationCount)
+  ));
+  assert!(matches!(
+    ServerFirstMessage::parse("r=abc,s=YWJj,i=1"),
+    Err(ScramError::BadIterationCount)
+  ));
+  assert!(matches!(
+    ServerFirstMessage::parse("r=abc,s=YWJj,i=4095"),
+    Err(ScramError::BadIterationCount)
+  ));
+  assert!(matches!(
+    ServerSecret::parse("SCRAM-SHA-256$4095:YWJj$aa:bb"),
+    Err(ScramError::BadIterationCount)
+  ));
+
+  let long_user = "u".repeat(SCRAM_MAX_USERNAME_LEN + 1);
+  assert!(matches!(
+    ClientExchange::with_nonce_text(&long_user, "pw", "cli"),
+    Err(ScramError::BadMessage)
+  ));
+  assert!(matches!(
+    ClientFirstMessage::parse(&format!("n,,n={long_user},r=cli")),
+    Err(ScramError::BadMessage)
+  ));
+  let long_ext = "x=".to_owned() + &"a".repeat(SCRAM_MAX_CLIENT_FIRST_BARE_LEN);
+  assert!(matches!(
+    ClientFirstMessage::parse(&format!("n,,n=alice,r=cli,{long_ext}")),
+    Err(ScramError::BadMessage)
+  ));
+
+  let secret = ServerSecret::from_password(b"pencil", salt, SCRAM_DEFAULT_ITERATION)?;
+  let mut server = ServerExchange::with_nonce_text(&secret, "srv")?;
+  for bad_err in [
+    "e=bad\r\nforged",
+    "e=bad\0forged",
+    "e=bad forged",
+    "e=bad\u{007f}err",
+    "e=非ascii",
+  ] {
+    let mut client = ClientExchange::with_nonce_text("alice", "pencil", "cli")?;
+    let sf = server.client_first(&client.first())?;
+    let _ = client.final_message(&sf)?;
+    assert!(matches!(
+      client.verify_server_final(bad_err),
+      Err(ScramError::BadMessage)
+    ));
+    server = ServerExchange::with_nonce_text(&secret, "srv")?;
+  }
   OK
 }
