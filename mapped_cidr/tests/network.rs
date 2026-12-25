@@ -51,15 +51,19 @@ fn const_constructors_build_static_dual_stack_table() {
   const MAPPED_V4: CidrNet =
     CidrNet::v6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0x0a00, 0x0001), 104).expect("mapped v4");
 
-  assert_eq!(DOC_NETS[0].network(), IpAddr::V4(Ipv4Addr::new(198, 51, 100, 0)));
+  assert_eq!(
+    DOC_NETS[0].network(),
+    IpAddr::V4(Ipv4Addr::new(198, 51, 100, 0))
+  );
   assert!(DOC_NETS[0].contains("198.51.100.1".parse().expect("ip")));
   assert!(DOC_NETS[1].contains("203.0.113.254".parse().expect("ip")));
   assert!(DOC_NETS[2].contains("64:ff9b::169.254.169.254".parse().expect("ip")));
   assert!(DOC_NETS[3].contains("2001::1".parse().expect("ip")));
-  assert_eq!(MAPPED_V4, CidrNet::v4(Ipv4Addr::new(10, 0, 0, 0), 8).expect("v4"));
+  assert_eq!(
+    MAPPED_V4,
+    CidrNet::v4(Ipv4Addr::new(10, 0, 0, 0), 8).expect("v4")
+  );
   assert!(CidrNet::v4(Ipv4Addr::LOCALHOST, 33).is_none());
   assert!(CidrNet::v6(Ipv6Addr::LOCALHOST, 129).is_none());
-  assert!(
-    CidrNet::v6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0x0a00, 0x0001), 95).is_none()
-  );
+  assert!(CidrNet::v6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0x0a00, 0x0001), 95).is_none());
 }
