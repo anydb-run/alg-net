@@ -1,0 +1,33 @@
+[package]
+name = "aws_sigv4"
+homepage = "https://atomgit.com/anydb/alg-net/blob/main/aws_sigv4/README.md"
+description = "Pure no-IO AWS SigV4 request, presigned URL, POST policy signer/verifier, and streaming aws-chunked decoder"
+keywords = ["aws", "sigv4", "s3", "hmac", "streaming"]
+categories = ["authentication", "cryptography", "network-programming"]
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+include = ["/src/", "/examples/", "/tests/", "/README.md"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+rustc-args = ["-C", "target-feature=+aes"]
+
+[dependencies]
+base64 = "0.23.1"
+crc32c_simd = { version = "0.1.0", path = "../../codec/crc32c_simd" }
+crc32fast = "1.5.6"
+hmac = "0.13.0"
+pg_bytea = { version = "0.1.1", path = "../../codec/pg_bytea" }
+sha2 = "0.11.3"
+subtle = "2.6.1"
+thiserror = "2"
+
+[dev-dependencies]
+aok = "0.1"
+ctor = "1"
+log = "0.4"
+log_init = "0.1"
