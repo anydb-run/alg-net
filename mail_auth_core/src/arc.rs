@@ -3,8 +3,6 @@
 //! Reuses [`crate::dkim`] canonicalization and RSA-2048 / Ed25519 signature primitives
 //! to emit and verify `ARC-Authentication-Results`, `ARC-Message-Signature`, and `ARC-Seal`.
 
-#[cfg(feature = "verify")]
-use ihash::{HashSet, HashSetExt};
 #[cfg(any(feature = "send", feature = "verify"))]
 use sha2::{Digest, Sha256};
 
@@ -28,7 +26,10 @@ use crate::{
   crypto::ct_eq,
   dkim::{
     DEFAULT_MIN_RSA_BITS, DkimAlg, DkimTxtRecord,
-    canon::{decode_b64_fws, hash_body_checked, strip_b_tag_value, strip_fws, trim_fws},
+    canon::{
+      decode_b64_fws, for_each_unique_tag, hash_body_checked, strip_b_tag_value, strip_fws,
+      trim_fws,
+    },
     verify_digest_with_key,
   },
   error::{Error, Result},
@@ -588,31 +589,6 @@ fn parse_arc_instance_bytes(line: &[u8]) -> Option<u8> {
 }
 
 #[cfg(feature = "verify")]
-fn parse_arc_tags<'a>(
-  value: &'a str,
-  malformed_err: &'static str,
-  dup_err: &'static str,
-) -> Result<Vec<(String, &'a str)>> {
-  let mut seen = HashSet::new();
-  let mut tags = Vec::new();
-  for part in value.split(';') {
-    let part = trim_fws(part);
-    if part.is_empty() {
-      continue;
-    }
-    let (k, v) = part
-      .split_once('=')
-      .ok_or(Error::ArcInvalid(malformed_err))?;
-    let key = trim_fws(k).to_ascii_lowercase();
-    if key.is_empty() || !seen.insert(key.clone()) {
-      return Err(Error::ArcInvalid(dup_err));
-    }
-    tags.push((key, trim_fws(v)));
-  }
-  Ok(tags)
-}
-
-#[cfg(feature = "verify")]
 fn is_valid_arc_token(val: &str) -> bool {
   !val.is_empty()
     && val.len() <= 255
@@ -638,42 +614,43 @@ fn parse_arc_seal(input: &str) -> Result<ParsedArcSeal<'_>> {
   let mut selector: Option<&str> = None;
   let mut sig: Option<Vec<u8>> = None;
 
-  for (key, val) in parse_arc_tags(
+  for_each_unique_tag(
     value,
-    "malformed tag in ARC-Seal",
-    "duplicate tag in ARC-Seal",
-  )? {
-    match key.as_str() {
-      "i" => {
+    trim_fws,
+    || Error::ArcInvalid("malformed tag in ARC-Seal"),
+    || Error::ArcInvalid("duplicate tag in ARC-Seal"),
+    |key, val| {
+      if key.eq_ignore_ascii_case("i") {
         inst = Some(parse_arc_instance_val(val).ok_or(Error::ArcInvalid("invalid ARC-Seal i="))?);
-      }
-      "a" => alg = Some(DkimAlg::from_tag(val)?),
-      "cv" => {
+      } else if key.eq_ignore_ascii_case("a") {
+        alg = Some(DkimAlg::from_tag(val)?);
+      } else if key.eq_ignore_ascii_case("cv") {
         cv = Some(ArcChainStatus::from_tag(val).ok_or(Error::ArcInvalid("invalid ARC-Seal cv="))?);
-      }
-      "d" => {
+      } else if key.eq_ignore_ascii_case("d") {
         if !is_valid_arc_token(val) {
           return Err(Error::ArcInvalid("invalid ARC-Seal d="));
         }
         domain = Some(val);
-      }
-      "s" => {
+      } else if key.eq_ignore_ascii_case("s") {
         if !is_valid_arc_token(val) {
           return Err(Error::ArcInvalid("invalid ARC-Seal s="));
         }
         selector = Some(val);
-      }
-      "b" => {
+      } else if key.eq_ignore_ascii_case("b") {
         let b = decode_b64_fws(val)?;
         if b.is_empty() {
           return Err(Error::ArcInvalid("empty ARC-Seal b="));
         }
         sig = Some(b);
+      } else if key.eq_ignore_ascii_case("h")
+        || key.eq_ignore_ascii_case("bh")
+        || key.eq_ignore_ascii_case("l")
+      {
+        return Err(Error::ArcInvalid("forbidden h=/bh=/l= tag in ARC-Seal"));
       }
-      "h" | "bh" | "l" => return Err(Error::ArcInvalid("forbidden h=/bh=/l= tag in ARC-Seal")),
-      _ => {}
-    }
-  }
+      Ok(())
+    },
+  )?;
 
   Ok(ParsedArcSeal {
     instance: inst.ok_or(Error::ArcInvalid("missing ARC-Seal i="))?,
@@ -705,13 +682,17 @@ fn parse_ams(input: &str) -> Result<ParsedAms<'_>> {
   let mut body_hash: Option<Vec<u8>> = None;
   let mut sig: Option<Vec<u8>> = None;
 
-  for (key, val) in parse_arc_tags(value, "malformed tag in AMS", "duplicate tag in AMS")? {
-    match key.as_str() {
-      "i" => {
+  for_each_unique_tag(
+    value,
+    trim_fws,
+    || Error::ArcInvalid("malformed tag in AMS"),
+    || Error::ArcInvalid("duplicate tag in AMS"),
+    |key, val| {
+      if key.eq_ignore_ascii_case("i") {
         inst = Some(parse_arc_instance_val(val).ok_or(Error::ArcInvalid("invalid AMS i="))?);
-      }
-      "a" => alg = Some(DkimAlg::from_tag(val)?),
-      "c" => {
+      } else if key.eq_ignore_ascii_case("a") {
+        alg = Some(DkimAlg::from_tag(val)?);
+      } else if key.eq_ignore_ascii_case("c") {
         let (h, b) = match val.split_once('/') {
           Some((hc_s, bc_s)) => (
             DkimCanon::from_tag(trim_fws(hc_s))?,
@@ -721,20 +702,17 @@ fn parse_ams(input: &str) -> Result<ParsedAms<'_>> {
         };
         hc = h;
         bc = b;
-      }
-      "d" => {
+      } else if key.eq_ignore_ascii_case("d") {
         if !is_valid_arc_token(val) {
           return Err(Error::ArcInvalid("invalid AMS d="));
         }
         domain = Some(val);
-      }
-      "s" => {
+      } else if key.eq_ignore_ascii_case("s") {
         if !is_valid_arc_token(val) {
           return Err(Error::ArcInvalid("invalid AMS s="));
         }
         selector = Some(val);
-      }
-      "h" => {
+      } else if key.eq_ignore_ascii_case("h") {
         let list: Vec<String> = val
           .split(':')
           .map(|h| strip_fws(h).to_ascii_lowercase())
@@ -749,25 +727,24 @@ fn parse_ams(input: &str) -> Result<ParsedAms<'_>> {
           ));
         }
         header_li = Some(list);
-      }
-      "bh" => {
+      } else if key.eq_ignore_ascii_case("bh") {
         let b = decode_b64_fws(val)?;
         if b.is_empty() {
           return Err(Error::ArcInvalid("empty AMS bh="));
         }
         body_hash = Some(b);
-      }
-      "b" => {
+      } else if key.eq_ignore_ascii_case("b") {
         let b = decode_b64_fws(val)?;
         if b.is_empty() {
           return Err(Error::ArcInvalid("empty AMS b="));
         }
         sig = Some(b);
+      } else if key.eq_ignore_ascii_case("l") {
+        return Err(Error::ArcInvalid("forbidden l= tag in AMS"));
       }
-      "l" => return Err(Error::ArcInvalid("forbidden l= tag in AMS")),
-      _ => {}
-    }
-  }
+      Ok(())
+    },
+  )?;
 
   Ok(ParsedAms {
     instance: inst.ok_or(Error::ArcInvalid("missing AMS i="))?,

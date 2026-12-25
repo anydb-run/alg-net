@@ -1,10 +1,9 @@
 //! Zero-regex RFC 7489 / RFC 9989 DMARC policy parser, URI validator,
 //! alignment evaluator, and 8-query DNS tree-walk state machine (`verify` feature).
 
-use ihash::{HashSet, HashSetExt};
-
 use crate::{
   ascii::{match_domain_suffix_ascii_ci, strip_prefix_ascii_ci},
+  dkim::canon::for_each_unique_tag,
   error::{Error, Result},
 };
 
@@ -68,11 +67,13 @@ pub struct DmarcResult {
   pub disposition: DmarcPolicyAction,
 }
 
-/// Selects the unique `v=DMARC1` TXT record from a DNS TXT answer set.
-///
-/// Ignores unrelated TXT records. Returns `Ok(None)` when no DMARC record is
-/// present and `Err(Error::DmarcMultipleRecords)` when more than one exists.
-pub fn select_dmarc_txt<'a>(txt_li: &[&'a str]) -> Result<Option<&'a str>> {
+enum DmarcTxtMatch<'a> {
+  None,
+  Single(&'a str),
+  Multiple,
+}
+
+fn select_dmarc_txt_inner<'a>(txt_li: &[&'a str]) -> DmarcTxtMatch<'a> {
   let mut matched: Option<&'a str> = None;
   for &txt in txt_li {
     let trimmed = txt.trim_start();
@@ -82,18 +83,32 @@ pub fn select_dmarc_txt<'a>(txt_li: &[&'a str]) -> Result<Option<&'a str>> {
         || rest.starts_with(|c: char| c.is_ascii_whitespace()))
     {
       if matched.is_some() {
-        return Err(Error::DmarcMultipleRecords);
+        return DmarcTxtMatch::Multiple;
       }
       matched = Some(txt);
     }
   }
-  Ok(matched)
+  match matched {
+    Some(raw) => DmarcTxtMatch::Single(raw),
+    None => DmarcTxtMatch::None,
+  }
+}
+
+/// Selects the unique `v=DMARC1` TXT record from a DNS TXT answer set.
+///
+/// Ignores unrelated TXT records. Returns `Ok(None)` when no DMARC record is
+/// present and `Err(Error::DmarcMultipleRecords)` when more than one exists.
+pub fn select_dmarc_txt<'a>(txt_li: &[&'a str]) -> Result<Option<&'a str>> {
+  match select_dmarc_txt_inner(txt_li) {
+    DmarcTxtMatch::None => Ok(None),
+    DmarcTxtMatch::Single(raw) => Ok(Some(raw)),
+    DmarcTxtMatch::Multiple => Err(Error::DmarcMultipleRecords),
+  }
 }
 
 impl DmarcPolicy {
   /// Parses a DMARC DNS TXT record (`v=DMARC1; p=...; ...`) without regular expressions.
   pub fn parse(raw: &str) -> Result<Self> {
-    let mut seen_tag: HashSet<String> = HashSet::new();
     let mut policy: Option<DmarcPolicyAction> = None;
     let mut subdomain_policy: Option<DmarcPolicyAction> = None;
     let mut np_policy: Option<DmarcPolicyAction> = None;
@@ -106,48 +121,48 @@ impl DmarcPolicy {
     let mut ruf_li = Vec::new();
 
     let mut is_first = true;
-    for part in raw.split(';') {
-      let part = part.trim();
-      if part.is_empty() {
-        continue;
-      }
-      let (raw_name, raw_val) = part.split_once('=').ok_or(Error::DmarcSyntax)?;
-      let name = raw_name.trim().to_ascii_lowercase();
-      let val = raw_val.trim();
-
-      if name.is_empty() || val.is_empty() {
-        return Err(Error::DmarcSyntax);
-      }
-
-      if is_first {
-        if name != "v" || val != "DMARC1" {
-          return Err(Error::DmarcInvalidVersion);
+    for_each_unique_tag(
+      raw,
+      str::trim,
+      || Error::DmarcSyntax,
+      || Error::DmarcDuplicateTag,
+      |name, val| {
+        if val.is_empty() {
+          return Err(Error::DmarcSyntax);
         }
-        is_first = false;
-        seen_tag.insert(name);
-        continue;
-      }
-
-      if !seen_tag.insert(name.clone()) {
-        return Err(Error::DmarcDuplicateTag);
-      }
-
-      match name.as_str() {
-        "v" => return Err(Error::DmarcDuplicateTag),
-        "p" => policy = Some(parse_action(val)?),
-        "sp" => subdomain_policy = Some(parse_action(val)?),
-        "np" => np_policy = Some(parse_action(val)?),
-        "psd" => psd = parse_psd(val)?,
-        "t" => testing = parse_testing(val)?,
-        "adkim" => adkim = parse_align_mode(val)?,
-        "aspf" => aspf = parse_align_mode(val)?,
-        "pct" => pct = parse_pct(val)?,
-        "rua" => rua_li = parse_uri_li(val)?,
-        "ruf" => ruf_li = parse_uri_li(val)?,
-        // Unknown tags are ignored per RFC 7489 §6.3 / RFC 9989.
-        _ => {}
-      }
-    }
+        if is_first {
+          if !name.eq_ignore_ascii_case("v") || val != "DMARC1" {
+            return Err(Error::DmarcInvalidVersion);
+          }
+          is_first = false;
+          return Ok(());
+        }
+        if name.eq_ignore_ascii_case("v") {
+          return Err(Error::DmarcDuplicateTag);
+        } else if name.eq_ignore_ascii_case("p") {
+          policy = Some(parse_action(val)?);
+        } else if name.eq_ignore_ascii_case("sp") {
+          subdomain_policy = Some(parse_action(val)?);
+        } else if name.eq_ignore_ascii_case("np") {
+          np_policy = Some(parse_action(val)?);
+        } else if name.eq_ignore_ascii_case("psd") {
+          psd = parse_psd(val)?;
+        } else if name.eq_ignore_ascii_case("t") {
+          testing = parse_testing(val)?;
+        } else if name.eq_ignore_ascii_case("adkim") {
+          adkim = parse_align_mode(val)?;
+        } else if name.eq_ignore_ascii_case("aspf") {
+          aspf = parse_align_mode(val)?;
+        } else if name.eq_ignore_ascii_case("pct") {
+          pct = parse_pct(val)?;
+        } else if name.eq_ignore_ascii_case("rua") {
+          rua_li = parse_uri_li(val)?;
+        } else if name.eq_ignore_ascii_case("ruf") {
+          ruf_li = parse_uri_li(val)?;
+        }
+        Ok(())
+      },
+    )?;
 
     if is_first {
       return Err(Error::DmarcInvalidVersion);
@@ -386,18 +401,17 @@ impl DmarcEval {
       DmarcDnsAnswer::NotFound => {}
       DmarcDnsAnswer::Txt(records) => {
         let refs: Vec<&str> = records.iter().map(String::as_str).collect();
-        match select_dmarc_txt(&refs) {
-          Ok(Some(raw)) => {
+        match select_dmarc_txt_inner(&refs) {
+          DmarcTxtMatch::Single(raw) => {
             if let Ok(pol) = DmarcPolicy::parse(raw) {
               self.found_li.push((self.idx, pol));
             }
           }
-          Ok(None) => {}
-          Err(Error::DmarcMultipleRecords) => {
+          DmarcTxtMatch::None => {}
+          DmarcTxtMatch::Multiple => {
             self.done = Some(DmarcEvalOutcome::MultipleRecords);
             return;
           }
-          Err(_) => {}
         }
       }
     }

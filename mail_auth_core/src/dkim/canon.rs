@@ -111,14 +111,33 @@ pub(crate) fn build_header_buckets<'a>(
   exclude_arc_seal: bool,
 ) -> HashMap<Vec<u8>, Vec<&'a [u8]>> {
   let mut bucket_map: HashMap<Vec<u8>, Vec<&'a [u8]>> = HashMap::new();
+  let mut stack = [0_u8; 64];
   for hdr in header_li {
     if exclude_arc_seal && hdr.name.eq_ignore_ascii_case(b"arc-seal") {
       continue;
     }
-    bucket_map
-      .entry(lower_ascii_name(hdr.name))
-      .or_default()
-      .push(hdr.line);
+    let mut trimmed = hdr.name;
+    while trimmed.last().is_some_and(|&b| b == b' ' || b == b'\t') {
+      trimmed = &trimmed[..trimmed.len() - 1];
+    }
+    if trimmed.len() <= stack.len() {
+      for (dst, &src) in stack[..trimmed.len()].iter_mut().zip(trimmed) {
+        *dst = src.to_ascii_lowercase();
+      }
+      let key = &stack[..trimmed.len()];
+      if let Some(bucket) = bucket_map.get_mut(key) {
+        bucket.push(hdr.line);
+      } else {
+        bucket_map.insert(key.to_vec(), vec![hdr.line]);
+      }
+    } else {
+      let key = lower_ascii_name(trimmed);
+      if let Some(bucket) = bucket_map.get_mut(key.as_slice()) {
+        bucket.push(hdr.line);
+      } else {
+        bucket_map.insert(key, vec![hdr.line]);
+      }
+    }
   }
   bucket_map
 }
@@ -426,4 +445,49 @@ pub(crate) fn strip_fws(s: &str) -> String {
   s.chars()
     .filter(|c| !matches!(c, ' ' | '\t' | '\r' | '\n'))
     .collect()
+}
+
+/// Iterates `;`-delimited `name=val` tags without allocating a `HashSet<String>` or tag strings.
+#[cfg(feature = "verify")]
+pub(crate) fn for_each_unique_tag<'a, E, F>(
+  raw: &'a str,
+  trim_ws: fn(&'a str) -> &'a str,
+  malformed: fn() -> E,
+  duplicate: fn() -> E,
+  mut on_tag: F,
+) -> std::result::Result<(), E>
+where
+  F: FnMut(&'a str, &'a str) -> std::result::Result<(), E>,
+{
+  let mut seen_stack: [&'a str; 24] = [""; 24];
+  let mut seen_len = 0_usize;
+  let mut seen_overflow: Vec<&'a str> = Vec::new();
+
+  for part in raw.split(';') {
+    let part = trim_ws(part);
+    if part.is_empty() {
+      continue;
+    }
+    let (raw_name, raw_val) = part.split_once('=').ok_or_else(malformed)?;
+    let name = trim_ws(raw_name);
+    let val = trim_ws(raw_val);
+    if name.is_empty() {
+      return Err(malformed());
+    }
+    let dup = seen_stack[..seen_len]
+      .iter()
+      .any(|s| s.eq_ignore_ascii_case(name))
+      || seen_overflow.iter().any(|s| s.eq_ignore_ascii_case(name));
+    if dup {
+      return Err(duplicate());
+    }
+    if seen_len < seen_stack.len() {
+      seen_stack[seen_len] = name;
+      seen_len += 1;
+    } else {
+      seen_overflow.push(name);
+    }
+    on_tag(name, val)?;
+  }
+  Ok(())
 }

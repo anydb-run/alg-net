@@ -1,7 +1,7 @@
 //! Zero-regex DKIM signature parsing and hardened verification (`verify` feature).
 
 use ed25519_dalek::{Signature as EdSignature, VerifyingKey};
-use ihash::{HashSet, HashSetExt};
+use ihash::{HashMap, HashMapExt};
 use num_bigint_dig::BigUint;
 use rsa::{PublicKey, pkcs8::DecodePublicKey, traits::PublicKeyParts};
 use sha2::{Digest, Sha256};
@@ -12,8 +12,8 @@ use crate::{
   dkim::{
     DkimAlg, DkimCanon, ED25519_PUB_LEN, ED25519_SIG_LEN,
     canon::{
-      build_header_buckets, decode_b64_fws, feed_header, hash_body_checked, split_msg,
-      strip_b_tag_value, strip_fws, trim_fws,
+      build_header_buckets, decode_b64_fws, feed_header, for_each_unique_tag, hash_body_checked,
+      split_msg, strip_b_tag_value, strip_fws, trim_fws,
     },
     rsa_pkcs1v15_sha256_verify,
   },
@@ -63,47 +63,40 @@ impl DkimTxtRecord {
   /// Parses a DKIM DNS TXT record (`v=DKIM1; k=rsa|ed25519; p=...`), rejecting
   /// duplicate tags, revoked empty `p=`, and unknown service constraints.
   pub fn parse_txt(txt: &str) -> Result<Self> {
-    let mut seen_tag: HashSet<String> = HashSet::new();
     let mut alg_kind = "rsa";
     let mut p_val: Option<&str> = None;
     let mut testing = false;
     let mut strict_domain = false;
     let mut is_first = true;
 
-    for part in txt.split(';') {
-      let part = trim_fws(part);
-      if part.is_empty() {
-        continue;
-      }
-      let (raw_name, raw_val) = part.split_once('=').ok_or(Error::InvalidPublicKey)?;
-      let name = trim_fws(raw_name).to_ascii_lowercase();
-      let val = trim_fws(raw_val);
-      if name.is_empty() || !seen_tag.insert(name.clone()) {
-        return Err(Error::InvalidPublicKey);
-      }
+    for_each_unique_tag(
+      txt,
+      trim_fws,
+      || Error::InvalidPublicKey,
+      || Error::InvalidPublicKey,
+      |name, val| {
+        let is_v = name.eq_ignore_ascii_case("v");
+        if is_first && is_v && !val.eq_ignore_ascii_case("DKIM1") {
+          return Err(Error::InvalidPublicKey);
+        }
+        is_first = false;
 
-      if is_first && name == "v" && !val.eq_ignore_ascii_case("DKIM1") {
-        return Err(Error::InvalidPublicKey);
-      }
-      is_first = false;
-
-      match name.as_str() {
-        "v" => {
+        if is_v {
           if !val.eq_ignore_ascii_case("DKIM1") {
             return Err(Error::InvalidPublicKey);
           }
-        }
-        "k" => alg_kind = val,
-        "p" => p_val = Some(val),
-        "s" => {
+        } else if name.eq_ignore_ascii_case("k") {
+          alg_kind = val;
+        } else if name.eq_ignore_ascii_case("p") {
+          p_val = Some(val);
+        } else if name.eq_ignore_ascii_case("s") {
           let email_ok = val
             .split(':')
             .any(|s| matches!(trim_fws(s).to_ascii_lowercase().as_str(), "*" | "email"));
           if !email_ok {
             return Err(Error::InvalidPublicKey);
           }
-        }
-        "t" => {
+        } else if name.eq_ignore_ascii_case("t") {
           for flag in val.split(':') {
             let f = trim_fws(flag);
             if f.eq_ignore_ascii_case("y") {
@@ -113,9 +106,9 @@ impl DkimTxtRecord {
             }
           }
         }
-        _ => {}
-      }
-    }
+        Ok(())
+      },
+    )?;
 
     let p_str = p_val.ok_or(Error::InvalidPublicKey)?;
     if p_str.is_empty() {
@@ -167,7 +160,6 @@ impl<'a> DkimSignature<'a> {
       None => return Err(Error::InvalidDkimTag),
     };
 
-    let mut seen_tag: HashSet<String> = HashSet::new();
     let mut is_first = true;
     let mut alg: Option<DkimAlg> = None;
     let mut header_canon = DkimCanon::Simple;
@@ -182,51 +174,39 @@ impl<'a> DkimSignature<'a> {
     let mut expire: Option<u64> = None;
     let mut identity: Option<&'a str> = None;
 
-    for part in value.split(';') {
-      let part = trim_fws(part);
-      if part.is_empty() {
-        continue;
-      }
-      let (raw_name, raw_val) = part.split_once('=').ok_or(Error::InvalidDkimTag)?;
-      let tag_name = trim_fws(raw_name);
-      if tag_name.is_empty() {
-        return Err(Error::InvalidDkimTag);
-      }
-      let tag_key = tag_name.to_ascii_lowercase();
-      if !seen_tag.insert(tag_key.clone()) {
-        return Err(Error::InvalidDkimTag);
-      }
-      let val = trim_fws(raw_val);
-
-      if is_first {
-        if tag_key != "v" || val != "1" {
-          return Err(Error::InvalidDkimTag);
+    for_each_unique_tag(
+      value,
+      trim_fws,
+      || Error::InvalidDkimTag,
+      || Error::InvalidDkimTag,
+      |tag_name, val| {
+        if is_first {
+          if !tag_name.eq_ignore_ascii_case("v") || val != "1" {
+            return Err(Error::InvalidDkimTag);
+          }
+          is_first = false;
+          return Ok(());
         }
-        is_first = false;
-        continue;
-      }
 
-      match tag_key.as_str() {
-        "v" => return Err(Error::InvalidDkimTag),
-        "a" => alg = Some(DkimAlg::from_tag(val)?),
-        "c" => {
+        if tag_name.eq_ignore_ascii_case("v") {
+          return Err(Error::InvalidDkimTag);
+        } else if tag_name.eq_ignore_ascii_case("a") {
+          alg = Some(DkimAlg::from_tag(val)?);
+        } else if tag_name.eq_ignore_ascii_case("c") {
           let (hc, bc) = parse_canon(val)?;
           header_canon = hc;
           body_canon = bc;
-        }
-        "d" => {
+        } else if tag_name.eq_ignore_ascii_case("d") {
           if val.is_empty() {
             return Err(Error::InvalidDkimTag);
           }
           domain = Some(val);
-        }
-        "s" => {
+        } else if tag_name.eq_ignore_ascii_case("s") {
           if val.is_empty() {
             return Err(Error::InvalidDkimTag);
           }
           selector = Some(val);
-        }
-        "h" => {
+        } else if tag_name.eq_ignore_ascii_case("h") {
           let list: Vec<String> = val
             .split(':')
             .map(|h| strip_fws(h).to_ascii_lowercase())
@@ -236,37 +216,33 @@ impl<'a> DkimSignature<'a> {
             return Err(Error::HeaderMissing);
           }
           header_li = Some(list);
-        }
-        "bh" => {
+        } else if tag_name.eq_ignore_ascii_case("bh") {
           let decoded = decode_b64_fws(val)?;
           if decoded.is_empty() {
             return Err(Error::InvalidDkimTag);
           }
           body_hash = Some(decoded);
-        }
-        "b" => {
+        } else if tag_name.eq_ignore_ascii_case("b") {
           let decoded = decode_b64_fws(val)?;
           if decoded.is_empty() {
             return Err(Error::InvalidDkimTag);
           }
           sig = Some(decoded);
-        }
-        "l" => {
+        } else if tag_name.eq_ignore_ascii_case("l") {
           let n = val.parse::<usize>().map_err(|_| Error::InvalidDkimTag)?;
           body_limit = Some(n);
-        }
-        "t" => {
+        } else if tag_name.eq_ignore_ascii_case("t") {
           let n = val.parse::<u64>().map_err(|_| Error::InvalidDkimTag)?;
           timestamp = Some(n);
-        }
-        "x" => {
+        } else if tag_name.eq_ignore_ascii_case("x") {
           let n = val.parse::<u64>().map_err(|_| Error::InvalidDkimTag)?;
           expire = Some(n);
+        } else if tag_name.eq_ignore_ascii_case("i") {
+          identity = Some(val);
         }
-        "i" => identity = Some(val),
-        _ => {}
-      }
-    }
+        Ok(())
+      },
+    )?;
 
     if is_first {
       return Err(Error::InvalidDkimTag);
@@ -351,10 +327,7 @@ pub fn verify_dkim_signature(
   sig: &DkimSignature<'_>,
   pub_key: &DkimPublicKey,
 ) -> Result<()> {
-  let opts = DkimVerifyOpts {
-    min_rsa_bits: MIN_RSA_PARSE_BITS,
-    ..DkimVerifyOpts::default()
-  };
+  let opts = DkimVerifyOpts::default();
   verify_sig_constraints(sig, false, &opts)?;
   verify_dkim_crypto(raw_msg, sig, pub_key, &opts)
 }
@@ -373,10 +346,7 @@ pub fn verify_dkim_signature_with_opts(
 /// Verifies a parsed DKIM signature using a DNS TXT record value (`v=DKIM1; ...`).
 pub fn verify_dkim_txt(raw_msg: &[u8], sig: &DkimSignature<'_>, txt: &str) -> Result<()> {
   let record = DkimTxtRecord::parse_txt(txt)?;
-  let opts = DkimVerifyOpts {
-    min_rsa_bits: MIN_RSA_PARSE_BITS,
-    ..DkimVerifyOpts::default()
-  };
+  let opts = DkimVerifyOpts::default();
   verify_dkim_with_opts(raw_msg, sig, &record, &opts)
 }
 
@@ -405,7 +375,8 @@ pub fn verify_dkim_all<'a>(
   opts: &DkimVerifyOpts,
   mut resolve_txt: impl FnMut(&str, &str) -> Result<String>,
 ) -> Vec<DkimSigCheck<'a>> {
-  let (header_li, _) = split_msg(raw_msg);
+  let (header_li, body) = split_msg(raw_msg);
+  let mut bucket_map: Option<HashMap<Vec<u8>, Vec<&[u8]>>> = None;
   let mut outcomes = Vec::new();
   for hdr in &header_li {
     if !hdr.name.eq_ignore_ascii_case(b"dkim-signature") {
@@ -428,9 +399,13 @@ pub fn verify_dkim_all<'a>(
         continue;
       }
     };
+    let buckets = bucket_map.get_or_insert_with(|| build_header_buckets(&header_li, false));
     let res = resolve_txt(parsed.domain, parsed.selector)
       .and_then(|txt| DkimTxtRecord::parse_txt(&txt))
-      .and_then(|rec| verify_dkim_with_opts(raw_msg, &parsed, &rec, opts));
+      .and_then(|rec| {
+        verify_sig_constraints(&parsed, rec.strict_domain, opts)?;
+        verify_dkim_parsed(buckets, body, &parsed, &rec.pub_key, opts)
+      });
     outcomes.push(DkimSigCheck {
       sig: Ok(parsed),
       result: res,
@@ -487,7 +462,17 @@ fn verify_dkim_crypto(
   opts: &DkimVerifyOpts,
 ) -> Result<()> {
   let (msg_header_li, body) = split_msg(raw_msg);
+  let bucket_map = build_header_buckets(&msg_header_li, false);
+  verify_dkim_parsed(&bucket_map, body, sig, pub_key, opts)
+}
 
+fn verify_dkim_parsed(
+  bucket_map: &HashMap<Vec<u8>, Vec<&[u8]>>,
+  body: &[u8],
+  sig: &DkimSignature<'_>,
+  pub_key: &DkimPublicKey,
+  opts: &DkimVerifyOpts,
+) -> Result<()> {
   let computed_bh = hash_body_checked(
     body,
     sig.body_canon,
@@ -498,15 +483,18 @@ fn verify_dkim_crypto(
     return Err(Error::BodyHashMismatch);
   }
 
-  let mut bucket_map = build_header_buckets(&msg_header_li, false);
-
+  let mut consumed: HashMap<&[u8], usize> = HashMap::new();
   let mut hasher = Sha256::new();
   let mut scratch = Vec::with_capacity(256);
   for name in &sig.header_li {
-    if let Some(line_li) = bucket_map.get_mut(name.as_bytes())
-      && let Some(line) = line_li.pop()
-    {
-      feed_header(&mut hasher, line, sig.header_canon, &mut scratch, true);
+    if let Some(line_li) = bucket_map.get(name.as_bytes()) {
+      let used = consumed
+        .entry(name.as_bytes())
+        .and_modify(|c| *c += 1)
+        .or_insert(0);
+      if let Some(idx) = line_li.len().checked_sub(1 + *used) {
+        feed_header(&mut hasher, line_li[idx], sig.header_canon, &mut scratch, true);
+      }
     }
   }
 

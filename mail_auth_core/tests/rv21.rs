@@ -433,4 +433,94 @@ ARC body.\r\n";
     assert_eq!(status, ArcChainStatus::Pass);
     assert_eq!(lookup_cnt, usize::from(ARC_MAX_INSTANCE) + 1);
   }
+
+  #[test]
+  fn rv31_03_dkim_default_helpers_reject_weak_1024_rsa_while_explicit_opts_allow() {
+    use mail_auth_core::{
+      DkimAlg, DkimPublicKey, DkimSignature, DkimVerifyOpts, verify_dkim_msg, verify_dkim_raw,
+      verify_dkim_signature, verify_dkim_signature_with_opts, verify_dkim_txt,
+    };
+
+    let mut rng = ChaCha20Rng::from_seed([9u8; 32]);
+    let weak_1024 = PrivateKey::new(&mut rng, 1024).unwrap();
+    let weak_der = weak_1024.to_public_key().to_public_key_der().unwrap();
+    let weak_txt = format!("v=DKIM1; k=rsa; p={}", STANDARD.encode(weak_der.as_bytes()));
+    let pub_key = DkimPublicKey::from_raw(DkimAlg::Rsa2048Sha256, weak_der.as_bytes()).unwrap();
+
+    let bh = STANDARD.encode(sha256(b"ARC body.\r\n"));
+    let dkim_prefix = format!(
+      "DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=weak.example; s=s1; h=from; bh={bh}; b="
+    );
+    let mut input = canon_relaxed_line(b"From: alice@example.com", true);
+    input.extend_from_slice(&canon_relaxed_line(dkim_prefix.as_bytes(), false));
+    let b64_sig = sign_rsa_1024_sha256(&weak_1024, &sha256(&input));
+    let dkim_hdr = format!("{dkim_prefix}{b64_sig}");
+    let mut msg = format!("{dkim_hdr}\r\n").into_bytes();
+    msg.extend_from_slice(MSG);
+    let parsed = DkimSignature::parse(&dkim_hdr).unwrap();
+
+    assert_eq!(
+      verify_dkim_signature(&msg, &parsed, &pub_key),
+      Err(Error::WeakKey)
+    );
+    assert_eq!(verify_dkim_txt(&msg, &parsed, &weak_txt), Err(Error::WeakKey));
+    assert_eq!(
+      verify_dkim_raw(&msg, &parsed, weak_der.as_bytes()),
+      Err(Error::WeakKey)
+    );
+    assert_eq!(verify_dkim_msg(&msg, &weak_txt), Err(Error::WeakKey));
+
+    let opt_1024 = DkimVerifyOpts {
+      min_rsa_bits: 1024,
+      ..DkimVerifyOpts::default()
+    };
+    verify_dkim_signature_with_opts(&msg, &parsed, &pub_key, &opt_1024).unwrap();
+  }
+
+  #[test]
+  fn rv31_03_verify_dkim_all_shares_parsed_headers_and_rejects_case_dup_tags() {
+    use mail_auth_core::{
+      DkimSignature, DkimSigner, DkimTxtRecord, DkimVerifyOpts, DmarcPolicy, verify_dkim_all,
+    };
+
+    let k1 = ed25519_from_seed(&[21u8; 32]);
+    let k2 = ed25519_from_seed(&[22u8; 32]);
+    let txt1 = k1.dkim_txt_value();
+    let txt2 = k2.dkim_txt_value();
+
+    let raw = b"Received: from hop2\r\nReceived: from hop1\r\nFrom: alice@example.com\r\nSubject: Multi\r\n\r\nHello\r\n";
+    let s1 = DkimSigner::new("d1.example", "s1", DkimKey::Ed25519(k1))
+      .with_header_li(["from", "received", "received"])
+      .sign(raw)
+      .unwrap();
+    let s2 = DkimSigner::new("d2.example", "s2", DkimKey::Ed25519(k2))
+      .with_header_li(["from", "received", "received", "subject"])
+      .sign(raw)
+      .unwrap();
+    let mut signed = Vec::new();
+    signed.extend_from_slice(s1.as_bytes());
+    signed.extend_from_slice(b"\r\n");
+    signed.extend_from_slice(s2.as_bytes());
+    signed.extend_from_slice(b"\r\n");
+    signed.extend_from_slice(raw);
+
+    let checks = verify_dkim_all(&signed, &DkimVerifyOpts::default(), |dom, sel| {
+      match (dom, sel) {
+        ("d1.example", "s1") => Ok(txt1.clone()),
+        ("d2.example", "s2") => Ok(txt2.clone()),
+        _ => Err(Error::HeaderMissing),
+      }
+    });
+    assert_eq!(checks.len(), 2);
+    assert!(checks.iter().all(|c| c.result.is_ok()));
+
+    assert!(DkimSignature::parse(
+      "DKIM-Signature: v=1; a=ed25519-sha256; d=a.example; D=b.example; s=s1; h=from; bh=AAAA; b=AAAA"
+    ).is_err());
+    assert!(DkimTxtRecord::parse_txt("v=DKIM1; K=rsa; k=ed25519; p=AAAA").is_err());
+    assert_eq!(
+      DmarcPolicy::parse("v=DMARC1; p=reject; P=none"),
+      Err(Error::DmarcDuplicateTag)
+    );
+  }
 }
