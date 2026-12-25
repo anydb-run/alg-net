@@ -316,5 +316,84 @@ fn dot_stuffing_roundtrip_and_streaming() -> Void {
   tail_stuffer.finish(&mut tail_wire);
   assert_eq!(tail_wire, b"abc\r\n.\r\n");
 
+  // Bare CR and bare LF are normalized to strict CRLF by DotStuffer and unstuff identically.
+  let mut bare_wire = Vec::new();
+  let mut bare_stuffer = DotStuffer::new();
+  for chunk in b"a\nb\rc\r.dot\r".chunks(2) {
+    bare_stuffer.push(chunk, &mut bare_wire);
+  }
+  bare_stuffer.finish(&mut bare_wire);
+  assert_eq!(bare_wire, b"a\r\nb\r\nc\r\n..dot\r\n.\r\n");
+
+  let mut bare_out = Vec::new();
+  let mut bare_unstuffer = DotUnstuffer::new();
+  assert_eq!(
+    bare_unstuffer.push(&bare_wire, &mut bare_out)?,
+    DotStep::Done {
+      consumed: bare_wire.len()
+    }
+  );
+  assert_eq!(bare_out, b"a\r\nb\r\nc\r\n.dot\r\n");
+
+  OK
+}
+
+#[test]
+fn dot_unstuffer_rejects_smtp_smuggling_sequences_across_chunk_boundaries() -> Void {
+  // Each smuggled payload embeds a bogus early terminator before a real `\r\n.\r\n`.
+  // The state machine must NOT stop early at the bogus sequence, must drain until
+  // the real `\r\n.\r\n`, and must return `Error::InvalidDotStream`.
+  let smuggle_cases: &[&[u8]] = &[
+    b".\nMAIL FROM:<evil@a>\r\n.\r\nQUIT\r\n",
+    b"hi\r.\r\nMAIL FROM:<evil@a>\r\n.\r\n",
+    b"hi\n.\r\nMAIL FROM:<evil@a>\r\n.\r\n",
+    b"hi\n.\nMAIL FROM:<evil@a>\r\n.\r\n",
+    b"hi\r\n.\nMAIL FROM:<evil@a>\r\n.\r\n",
+    b"bare\rcr inside body\r\n.\r\n",
+    b"bare\nlf inside body\r\n.\r\n",
+    b"\n.\r\n\r\n.\r\n",
+    b"\r.\r\n\r\n.\r\n",
+  ];
+
+  for &wire in smuggle_cases {
+    for step_size in [1usize, 2, 3, wire.len()] {
+      let mut unstuffer = DotUnstuffer::new();
+      let mut out = Vec::new();
+      let mut err_seen = None;
+      let mut total = 0usize;
+      for chunk in wire.chunks(step_size) {
+        match unstuffer.push(chunk, &mut out) {
+          Ok(DotStep::NeedMore { consumed }) => {
+            total += consumed;
+          }
+          Ok(DotStep::Done { .. }) => {
+            panic!(
+              "smuggle case accepted with Done (step={step_size}): {:?}",
+              String::from_utf8_lossy(wire)
+            );
+          }
+          Err(err) => {
+            err_seen = Some(err);
+            break;
+          }
+        }
+      }
+      assert_eq!(
+        err_seen,
+        Some(Error::InvalidDotStream),
+        "expected InvalidDotStream for {:?} (step={step_size})",
+        String::from_utf8_lossy(wire)
+      );
+      assert!(unstuffer.smuggle_detected());
+      // Ensure we drained past the smuggled MAIL FROM payload up to the real terminator.
+      if let Some(mail_pos) = wire.windows(9).position(|w| w == b"MAIL FROM") {
+        assert!(
+          total + step_size >= mail_pos,
+          "must not stop before smuggled payload: total={total} mail_pos={mail_pos}"
+        );
+      }
+    }
+  }
+
   OK
 }

@@ -1,8 +1,12 @@
 //! Zero-regex RFC 6376 header/body splitting and canonicalization.
 
+#[cfg(feature = "verify")]
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 
 use crate::dkim::DkimCanon;
+#[cfg(feature = "verify")]
+use crate::error::{Error, Result};
 
 /// Raw header pair preserving original name casing and raw value bytes.
 #[derive(Debug, Clone, Copy)]
@@ -102,6 +106,7 @@ pub(crate) fn lower_ascii_name(name: &[u8]) -> Vec<u8> {
 
 /// Streaming body hasher supporting both RFC 6376 `relaxed` and `simple` body
 /// canonicalization and optional `l=` body-length limit.
+#[cfg(feature = "send")]
 pub(crate) fn hash_body(body: &[u8], canon: DkimCanon, limit: Option<usize>) -> [u8; 32] {
   let slice = match limit {
     Some(l) => &body[..l.min(body.len())],
@@ -113,6 +118,31 @@ pub(crate) fn hash_body(body: &[u8], canon: DkimCanon, limit: Option<usize>) -> 
     DkimCanon::Relaxed => hash_body_relaxed(slice, &mut hasher),
   }
   hasher.finalize().into()
+}
+
+/// Verified body hasher enforcing `l <= body.len()` and optional anti-truncation rejection.
+#[cfg(feature = "verify")]
+pub(crate) fn hash_body_checked(
+  body: &[u8],
+  canon: DkimCanon,
+  limit: Option<usize>,
+  reject_truncation: bool,
+) -> Result<[u8; 32]> {
+  let slice = match limit {
+    Some(l) => {
+      if l > body.len() || (reject_truncation && l < body.len()) {
+        return Err(Error::BodyLimitInvalid);
+      }
+      &body[..l]
+    }
+    None => body,
+  };
+  let mut hasher = Sha256::new();
+  match canon {
+    DkimCanon::Simple => hash_body_simple(slice, &mut hasher),
+    DkimCanon::Relaxed => hash_body_relaxed(slice, &mut hasher),
+  }
+  Ok(hasher.finalize().into())
 }
 
 fn hash_body_simple(body: &[u8], hasher: &mut Sha256) {
@@ -260,4 +290,133 @@ pub(crate) fn feed_header(
   if with_crlf {
     hasher.update(b"\r\n");
   }
+}
+
+/// Folds header tags prior to `b=` so every physical line stays within `max_line_len`,
+/// terminating cleanly with `;\r\n\tb=` so the hashed `b=` prefix is invariant under
+/// both `simple` and `relaxed` canonicalization when signature bytes are appended.
+#[cfg(feature = "send")]
+pub(crate) fn fold_before_b(prefix_without_b: &str, max_line_len: usize) -> String {
+  let mut out = String::with_capacity(prefix_without_b.len() + 32);
+  let mut cur_line_len = 0usize;
+
+  for (idx, part) in prefix_without_b.split(';').enumerate() {
+    let trimmed = part.trim();
+    if trimmed.is_empty() {
+      continue;
+    }
+    if idx == 0 {
+      out.push_str(trimmed);
+      cur_line_len = trimmed.len();
+      continue;
+    }
+
+    if cur_line_len + 2 + trimmed.len() < max_line_len {
+      out.push_str("; ");
+      out.push_str(trimmed);
+      cur_line_len += 2 + trimmed.len();
+      continue;
+    }
+
+    out.push_str(";\r\n\t");
+    if trimmed.len() < max_line_len {
+      out.push_str(trimmed);
+      cur_line_len = 1 + trimmed.len();
+    } else {
+      let mut rem = trimmed;
+      let mut first = true;
+      while !rem.is_empty() {
+        let budget = max_line_len.saturating_sub(1).max(16);
+        let take = rem.len().min(budget);
+        if !first {
+          out.push_str("\r\n\t");
+        }
+        out.push_str(&rem[..take]);
+        cur_line_len = 1 + take;
+        rem = &rem[take..];
+        first = false;
+      }
+    }
+  }
+  out.push_str(";\r\n\tb=");
+  out
+}
+
+/// Appends base64 signature bytes after `b=`, wrapping continuation lines at `max_line_len`.
+#[cfg(feature = "send")]
+pub(crate) fn append_folded_b64(out: &mut String, sig_b64: &str, max_line_len: usize) {
+  let first_budget = max_line_len.saturating_sub(3).max(16);
+  let first_take = sig_b64.len().min(first_budget);
+  out.push_str(&sig_b64[..first_take]);
+  let mut rem = &sig_b64[first_take..];
+  let cont_budget = max_line_len.saturating_sub(1).max(16);
+  while !rem.is_empty() {
+    let take = rem.len().min(cont_budget);
+    out.push_str("\r\n\t");
+    out.push_str(&rem[..take]);
+    rem = &rem[take..];
+  }
+}
+
+/// Removes the value inside the `b=` tag while preserving everything else verbatim
+/// for canonicalized signature hashing (RFC 6376 §3.7).
+#[cfg(feature = "verify")]
+pub(crate) fn strip_b_tag_value(raw_line: &str) -> Result<String> {
+  let colon = raw_line.find(':').ok_or(Error::InvalidDkimTag)?;
+  let after_colon = colon + 1;
+  let bytes = raw_line.as_bytes();
+  let mut pos = after_colon;
+
+  while pos < bytes.len() {
+    let seg_end = bytes[pos..]
+      .iter()
+      .position(|&b| b == b';')
+      .map_or(bytes.len(), |off| pos + off);
+    let seg = &raw_line[pos..seg_end];
+    if let Some(eq_off) = seg.find('=') {
+      let name = trim_fws(&seg[..eq_off]);
+      if name.eq_ignore_ascii_case("b") {
+        let val_start = pos + eq_off + 1;
+        let mut out = String::with_capacity(raw_line.len());
+        out.push_str(&raw_line[..val_start]);
+        out.push_str(&raw_line[seg_end..]);
+        return Ok(out);
+      }
+    }
+    if seg_end >= bytes.len() {
+      break;
+    }
+    pos = seg_end + 1;
+  }
+  Err(Error::InvalidDkimTag)
+}
+
+#[cfg(feature = "verify")]
+pub(crate) fn decode_b64_fws(input: &str) -> Result<Vec<u8>> {
+  let compact = strip_fws(input);
+  STANDARD.decode(compact).map_err(|_| Error::InvalidBase64)
+}
+
+#[cfg(feature = "verify")]
+pub(crate) fn trim_fws(s: &str) -> &str {
+  s.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\r' | '\n'))
+}
+
+#[cfg(feature = "verify")]
+pub(crate) fn strip_fws(s: &str) -> String {
+  s.chars()
+    .filter(|c| !matches!(c, ' ' | '\t' | '\r' | '\n'))
+    .collect()
+}
+
+#[cfg(feature = "verify")]
+pub(crate) fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut diff = 0u8;
+  for (&x, &y) in a.iter().zip(b.iter()) {
+    diff |= x ^ y;
+  }
+  diff == 0
 }

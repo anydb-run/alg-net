@@ -14,8 +14,8 @@ include = ["/src/", "/examples/", "/tests/", "/README.md"]
 
 [features]
 default = ["send", "verify"]
-send = ["dep:rand_chacha", "dep:getrandom"]
-verify = []
+send = ["dep:rand_chacha", "dep:getrandom", "dep:ihash"]
+verify = ["dep:ihash"]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -26,7 +26,7 @@ rustc-args = ["-C", "target-feature=+aes"]
 base64 = "0.23.1"
 ed25519-dalek = { version = "3.0.0", features = ["rand_core"] }
 getrandom = { version = "0.4.4", optional = true }
-ihash = { version = "0.3.1", path = "../../hash/ihash" }
+ihash = { version = "0.3.1", path = "../../hash/ihash", optional = true }
 num-bigint-dig = "0.9.1"
 rand_chacha = { version = "0.10.1", optional = true }
 rsa = "0.10.0"

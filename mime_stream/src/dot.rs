@@ -3,6 +3,10 @@ use memchr::{memchr, memchr2};
 use crate::{Error, Result};
 
 /// SMTP RFC 5321 section 4.5.2 streaming dot-stuffing state machine.
+///
+/// Bare CR (`\r` not followed by `\n`) and bare LF (`\n` not preceded by `\r`)
+/// are normalized to strict `\r\n` boundaries so outbound payloads never emit
+/// smuggleable line endings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DotStuffer {
   at_line_start: bool,
@@ -23,25 +27,33 @@ impl DotStuffer {
     }
   }
 
-  /// Stuff leading dots on each line and append output into `out` without
-  /// intermediate heap allocation.
+  /// Stuff leading dots on each line and normalize any bare CR/LF to `\r\n`
+  /// while appending wire bytes into `out`.
   pub fn push(&mut self, input: &[u8], out: &mut Vec<u8>) {
     let mut pos = 0usize;
     while pos < input.len() {
+      if self.saw_cr {
+        let b = input[pos];
+        out.push(b'\n');
+        self.saw_cr = false;
+        self.at_line_start = true;
+        if b == b'\n' {
+          pos += 1;
+        }
+        continue;
+      }
+
       if self.at_line_start {
         let b = input[pos];
         if b == b'.' {
           out.push(b'.');
           out.push(b'.');
           self.at_line_start = false;
-          self.saw_cr = false;
           pos += 1;
           continue;
         }
         if b == b'\n' {
-          out.push(b'\n');
-          self.at_line_start = true;
-          self.saw_cr = false;
+          out.extend_from_slice(b"\r\n");
           pos += 1;
           continue;
         }
@@ -53,19 +65,21 @@ impl DotStuffer {
           continue;
         }
         self.at_line_start = false;
-        self.saw_cr = false;
       }
 
-      if let Some(rel) = memchr(b'\n', &input[pos..]) {
-        let end = pos + rel + 1;
-        out.extend_from_slice(&input[pos..end]);
-        self.at_line_start = true;
-        self.saw_cr = false;
-        pos = end;
+      if let Some(rel) = memchr2(b'\r', b'\n', &input[pos..]) {
+        let hit = pos + rel;
+        out.extend_from_slice(&input[pos..hit]);
+        if input[hit] == b'\r' {
+          out.push(b'\r');
+          self.saw_cr = true;
+        } else {
+          out.extend_from_slice(b"\r\n");
+          self.at_line_start = true;
+        }
+        pos = hit + 1;
       } else {
-        let tail = &input[pos..];
-        out.extend_from_slice(tail);
-        self.saw_cr = tail.last() == Some(&b'\r');
+        out.extend_from_slice(&input[pos..]);
         break;
       }
     }
@@ -100,6 +114,7 @@ pub enum DotStep {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UnstuffState {
+  /// Only entered at byte 0 or immediately after a complete `\r\n`.
   LineStart,
   AfterDot,
   AfterDotCr,
@@ -109,9 +124,16 @@ enum UnstuffState {
 }
 
 /// SMTP RFC 5321 section 4.5.2 streaming dot-unstuffing state machine.
+///
+/// Enforces strict `\r\n.\r\n` framing and rejects bare `\r` or bare `\n`
+/// smuggling sequences (`.\n`, `\r.\r\n`, `\n.\r\n`, `\r\n.\n`, bare `\r`/`\n`
+/// in body). When smuggling is detected, the machine latches `smuggle_detected`
+/// and keeps draining input until a genuine `\r\n.\r\n` before returning
+/// [`Error::InvalidDotStream`] so the SMTP session stays synchronized.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DotUnstuffer {
   state: UnstuffState,
+  smuggle_detected: bool,
 }
 
 impl Default for DotUnstuffer {
@@ -124,15 +146,26 @@ impl DotUnstuffer {
   pub const fn new() -> Self {
     Self {
       state: UnstuffState::LineStart,
+      smuggle_detected: false,
     }
   }
 
-  /// Remove dot-stuffing and stop immediately after the terminating `.` line.
+  /// Returns `true` if a bare CR/LF or non-CRLF terminator anomaly has been seen.
+  #[inline]
+  pub const fn smuggle_detected(&self) -> bool {
+    self.smuggle_detected
+  }
+
+  /// Remove dot-stuffing and stop immediately after the strict `\r\n.\r\n`
+  /// terminator (or `.\r\n` for an empty payload).
   pub fn push(&mut self, input: &[u8], out: &mut Vec<u8>) -> Result<DotStep> {
     let mut pos = 0usize;
     while pos < input.len() {
       match self.state {
         UnstuffState::Done => {
+          if self.smuggle_detected {
+            return Err(Error::InvalidDotStream);
+          }
           return Ok(DotStep::Done { consumed: pos });
         }
         UnstuffState::LineStart => {
@@ -141,15 +174,20 @@ impl DotUnstuffer {
           match b {
             b'.' => self.state = UnstuffState::AfterDot,
             b'\r' => {
-              out.push(b'\r');
+              if !self.smuggle_detected {
+                out.push(b'\r');
+              }
               self.state = UnstuffState::AfterCr;
             }
             b'\n' => {
-              out.push(b'\n');
-              self.state = UnstuffState::LineStart;
+              // Bare LF at line start: latch smuggling without entering LineStart.
+              self.smuggle_detected = true;
+              self.state = UnstuffState::InLine;
             }
             _ => {
-              out.push(b);
+              if !self.smuggle_detected {
+                out.push(b);
+              }
               self.state = UnstuffState::InLine;
             }
           }
@@ -160,12 +198,16 @@ impl DotUnstuffer {
           match b {
             b'\r' => self.state = UnstuffState::AfterDotCr,
             b'\n' => {
-              self.state = UnstuffState::Done;
-              return Ok(DotStep::Done { consumed: pos });
+              // Bare LF after leading dot (`.\n` or `\r\n.\n`): reject smuggling
+              // and keep draining until a legitimate `\r\n.\r\n`.
+              self.smuggle_detected = true;
+              self.state = UnstuffState::InLine;
             }
             _ => {
               // RFC 5321 section 4.5.2: drop the leading stuffed dot.
-              out.push(b);
+              if !self.smuggle_detected {
+                out.push(b);
+              }
               self.state = UnstuffState::InLine;
             }
           }
@@ -175,27 +217,56 @@ impl DotUnstuffer {
           pos += 1;
           if b == b'\n' {
             self.state = UnstuffState::Done;
+            if self.smuggle_detected {
+              return Err(Error::InvalidDotStream);
+            }
             return Ok(DotStep::Done { consumed: pos });
           }
-          return Err(Error::InvalidDotStream);
+          // Bare CR after dot (`.\rX`).
+          self.smuggle_detected = true;
+          self.state = if b == b'\r' {
+            UnstuffState::AfterCr
+          } else {
+            UnstuffState::InLine
+          };
         }
         UnstuffState::AfterCr => {
           let b = input[pos];
+          pos += 1;
           if b == b'\n' {
-            out.push(b'\n');
-            pos += 1;
+            if !self.smuggle_detected {
+              out.push(b'\n');
+            }
+            self.state = UnstuffState::LineStart;
+          } else if b == b'\r' {
+            // Bare CR followed by another CR.
+            self.smuggle_detected = true;
+          } else {
+            // Bare CR followed by non-LF (such as `\r.\r\n`): consume byte into
+            // InLine so it can never enter LineStart and terminate DATA.
+            self.smuggle_detected = true;
+            self.state = UnstuffState::InLine;
           }
-          self.state = UnstuffState::LineStart;
         }
         UnstuffState::InLine => {
-          if let Some(rel) = memchr2(b'\r', b'\n', &input[pos..]) {
-            let hit = pos + rel;
-            out.extend_from_slice(&input[pos..=hit]);
-            self.state = if input[hit] == b'\r' {
-              UnstuffState::AfterCr
+          if self.smuggle_detected {
+            // Fast-skip until next `\r` so we still detect a valid `\r\n.\r\n` terminator.
+            if let Some(rel) = memchr(b'\r', &input[pos..]) {
+              self.state = UnstuffState::AfterCr;
+              pos += rel + 1;
             } else {
-              UnstuffState::LineStart
-            };
+              pos = input.len();
+            }
+          } else if let Some(rel) = memchr2(b'\r', b'\n', &input[pos..]) {
+            let hit = pos + rel;
+            if input[hit] == b'\r' {
+              out.extend_from_slice(&input[pos..=hit]);
+              self.state = UnstuffState::AfterCr;
+            } else {
+              // Bare LF in line body: latch smuggling without entering LineStart.
+              self.smuggle_detected = true;
+              self.state = UnstuffState::InLine;
+            }
             pos = hit + 1;
           } else {
             out.extend_from_slice(&input[pos..]);
@@ -206,7 +277,11 @@ impl DotUnstuffer {
     }
 
     if self.state == UnstuffState::Done {
-      Ok(DotStep::Done { consumed: pos })
+      if self.smuggle_detected {
+        Err(Error::InvalidDotStream)
+      } else {
+        Ok(DotStep::Done { consumed: pos })
+      }
     } else {
       Ok(DotStep::NeedMore { consumed: pos })
     }

@@ -41,5 +41,5 @@ pub enum Error {
   InvalidFrameLen,
 }
 
-/// Result alias using this crate's [`Error`].
+/// Result alias using this crate's [`enum@Error`].
 pub type Result<T> = result::Result<T, Error>;

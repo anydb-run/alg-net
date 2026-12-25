@@ -8,6 +8,8 @@ pub enum Error {
   InvalidRsaPrime,
   #[error("invalid key size")]
   InvalidKeySize,
+  #[error("weak RSA modulus below minimum bit length")]
+  WeakKey,
   #[error("invalid RSA key")]
   InvalidRsaKey,
   #[error("invalid public key")]
@@ -18,6 +20,12 @@ pub enum Error {
   InvalidBase64,
   #[error("invalid signature")]
   InvalidSignature,
+  #[error("DKIM signature expired or invalid timestamp window")]
+  SignatureExpired,
+  #[error("DKIM identity tag does not align with signing domain")]
+  IdentityMismatch,
+  #[error("DKIM body length limit invalid or truncated")]
+  BodyLimitInvalid,
   #[error("invalid DKIM tag")]
   InvalidDkimTag,
   #[error("unsupported DKIM algorithm")]
@@ -44,6 +52,12 @@ pub enum Error {
   DmarcInvalidVersion,
   #[error("invalid DMARC tag value")]
   DmarcInvalidValue,
+  #[error("multiple DMARC DNS records found")]
+  DmarcMultipleRecords,
+  #[error("invalid ARC chain: {0}")]
+  ArcInvalid(&'static str),
+  #[error("invalid SRS address: {0}")]
+  SrsInvalid(&'static str),
   #[error("cryptographic envelope error: {0}")]
   Crypto(&'static str),
 }

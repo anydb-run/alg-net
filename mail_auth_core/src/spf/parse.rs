@@ -290,7 +290,8 @@ pub(crate) fn ip_match_addr(client: IpAddr, target: IpAddr, v4_prefix: u8, v6_pr
   }
 }
 
-/// Lightweight zero-regex macro expansion for common RFC 7208 §7 tokens.
+/// Zero-regex RFC 7208 §7.1 macro expander supporting truncation digits (`%{i2}`),
+/// reverse (`%{ir}` / `%{d2r}`), IPv6 nibble format, and custom delimiters.
 pub(crate) fn expand_macro(
   tpl: &str,
   domain: &str,
@@ -320,26 +321,8 @@ pub(crate) fn expand_macro(
           }
           spec.push(m);
         }
-        if let Some(code) = spec.chars().next() {
-          match code.to_ascii_lowercase() {
-            'd' => out.push_str(domain),
-            'h' => out.push_str(helo),
-            's' => out.push_str(sender),
-            'l' => {
-              let local = sender.split_once('@').map_or(sender, |(l, _)| l);
-              out.push_str(local);
-            }
-            'o' => {
-              let org = sender.split_once('@').map_or(domain, |(_, d)| d);
-              out.push_str(org);
-            }
-            'i' => out.push_str(&ip.to_string()),
-            'v' => match ip {
-              IpAddr::V4(_) => out.push_str("in-addr"),
-              IpAddr::V6(_) => out.push_str("ip6"),
-            },
-            _ => {}
-          }
+        if let Some(expanded) = expand_macro_spec(&spec, domain, ip, helo, sender) {
+          out.push_str(&expanded);
         }
       }
       Some(other) => {
@@ -350,4 +333,93 @@ pub(crate) fn expand_macro(
     }
   }
   out
+}
+
+fn expand_macro_spec(
+  spec: &str,
+  domain: &str,
+  ip: IpAddr,
+  helo: &str,
+  sender: &str,
+) -> Option<String> {
+  let mut iter = spec.chars();
+  let letter = iter.next()?;
+  let rest: String = iter.collect();
+
+  // Parse optional integer truncation count followed by optional 'r' and delimiters.
+  let bytes = rest.as_bytes();
+  let mut idx = 0usize;
+  while idx < bytes.len() && bytes[idx].is_ascii_digit() {
+    idx += 1;
+  }
+  let keep_n: Option<usize> = if idx > 0 {
+    rest[..idx].parse::<usize>().ok()
+  } else {
+    None
+  };
+  let mut reverse = false;
+  if idx < bytes.len() && (bytes[idx] == b'r' || bytes[idx] == b'R') {
+    reverse = true;
+    idx += 1;
+  }
+  let delims = if idx < bytes.len() { &rest[idx..] } else { "." };
+
+  let raw_val = match letter.to_ascii_lowercase() {
+    'd' => domain.to_owned(),
+    'h' => helo.to_owned(),
+    's' => sender.to_owned(),
+    'l' => sender.split_once('@').map_or(sender, |(l, _)| l).to_owned(),
+    'o' => sender.split_once('@').map_or(domain, |(_, d)| d).to_owned(),
+    'i' => format_macro_ip(ip),
+    'v' => match ip {
+      IpAddr::V4(_) => "in-addr".to_owned(),
+      IpAddr::V6(_) => "ip6".to_owned(),
+    },
+    'p' => "unknown".to_owned(),
+    'c' => ip.to_string(),
+    'r' => helo.to_owned(),
+    't' => "0".to_owned(),
+    _ => return None,
+  };
+
+  if !reverse && keep_n.is_none() && delims == "." {
+    return Some(raw_val);
+  }
+
+  let mut parts: Vec<&str> = raw_val
+    .split(|ch: char| delims.contains(ch))
+    .filter(|p| !p.is_empty() || delims.contains('.'))
+    .collect();
+  if reverse {
+    parts.reverse();
+  }
+  if let Some(n) = keep_n
+    && n > 0
+    && n < parts.len()
+  {
+    let start = parts.len() - n;
+    parts.drain(..start);
+  }
+  Some(parts.join("."))
+}
+
+fn format_macro_ip(ip: IpAddr) -> String {
+  match ip {
+    IpAddr::V4(v4) => v4.to_string(),
+    IpAddr::V6(v6) => {
+      let octets = v6.octets();
+      let mut out = String::with_capacity(63);
+      for (idx, b) in octets.iter().enumerate() {
+        if idx > 0 {
+          out.push('.');
+        }
+        let hi = char::from_digit(u32::from(b >> 4), 16).unwrap_or('0');
+        let lo = char::from_digit(u32::from(b & 0x0f), 16).unwrap_or('0');
+        out.push(hi);
+        out.push('.');
+        out.push(lo);
+      }
+      out
+    }
+  }
 }

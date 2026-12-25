@@ -1,7 +1,7 @@
 //! DKIM key material, algorithm definitions, and PKCS#1 v1.5 RSA helpers.
 
 #[cfg(any(feature = "send", feature = "verify"))]
-mod canon;
+pub(crate) mod canon;
 #[cfg(feature = "send")]
 mod sign;
 #[cfg(feature = "verify")]
@@ -21,8 +21,9 @@ use rsa::{
 pub use sign::DkimSigner;
 #[cfg(feature = "verify")]
 pub use verify::{
-  DkimPublicKey, DkimSignature, verify_dkim_msg, verify_dkim_raw, verify_dkim_signature,
-  verify_dkim_txt,
+  DEFAULT_MIN_RSA_BITS, DkimPublicKey, DkimSigCheck, DkimSignature, DkimTxtRecord, DkimVerifyOpts,
+  verify_dkim_all, verify_dkim_msg, verify_dkim_raw, verify_dkim_signature,
+  verify_dkim_signature_with_opts, verify_dkim_txt, verify_dkim_with_opts,
 };
 
 use crate::error::{Error, Result};
@@ -401,6 +402,15 @@ impl DkimKey {
     match self {
       Self::Rsa(k) => k.dkim_txt_value(),
       Self::Ed25519(k) => Ok(k.dkim_txt_value()),
+    }
+  }
+
+  /// Signs a 32-byte SHA-256 digest with the configured algorithm.
+  #[cfg(feature = "send")]
+  pub(crate) fn sign_sha256_digest(&self, digest: &[u8; 32]) -> Result<Vec<u8>> {
+    match self {
+      Self::Rsa(k) => k.sign_sha256_digest(digest),
+      Self::Ed25519(k) => Ok(k.sign_sha256_digest(digest).to_vec()),
     }
   }
 }

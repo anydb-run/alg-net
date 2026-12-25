@@ -1,8 +1,12 @@
-//! Zero-regex RFC 7489 DMARC policy parser and alignment evaluator (`verify` feature).
+//! Zero-regex RFC 7489 / RFC 9989 DMARC policy parser, URI validator,
+//! alignment evaluator, and 8-query DNS tree-walk state machine (`verify` feature).
 
 use ihash::{HashSet, HashSetExt};
 
 use crate::error::{Error, Result};
+
+/// Maximum DNS TXT queries allowed during an RFC 9989 DMARC tree walk.
+pub const DMARC_MAX_TREE_WALK: usize = 8;
 
 /// DMARC identifier alignment mode (`adkim` / `aspf`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -12,7 +16,7 @@ pub enum DmarcAlignMode {
   Strict,
 }
 
-/// DMARC policy disposition (`p` / `sp`).
+/// DMARC policy disposition (`p` / `sp` / `np`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DmarcPolicyAction {
   None,
@@ -20,11 +24,23 @@ pub enum DmarcPolicyAction {
   Reject,
 }
 
-/// Parsed `v=DMARC1` DNS TXT policy record.
+/// RFC 9989 Public Suffix Domain (`psd=`) assertion tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DmarcPsd {
+  #[default]
+  Unknown,
+  Yes,
+  No,
+}
+
+/// Parsed `v=DMARC1` DNS TXT policy record (RFC 7489 + RFC 9989 tags).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DmarcPolicy {
   pub policy: DmarcPolicyAction,
   pub subdomain_policy: Option<DmarcPolicyAction>,
+  pub np_policy: Option<DmarcPolicyAction>,
+  pub psd: DmarcPsd,
+  pub testing: bool,
   pub adkim: DmarcAlignMode,
   pub aspf: DmarcAlignMode,
   pub pct: u8,
@@ -32,7 +48,15 @@ pub struct DmarcPolicy {
   pub ruf_li: Vec<String>,
 }
 
-/// Alignment and disposition result produced by `DmarcPolicy::evaluate`.
+/// Evaluation parameters for sampled RFC 7489 / RFC 9989 DMARC policy enforcement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DmarcEvalOpts {
+  pub is_subdomain: bool,
+  pub is_nxdomain: bool,
+  pub bucket: u8,
+}
+
+/// Alignment and disposition result produced by [`DmarcPolicy`] evaluation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DmarcResult {
   pub dkim_aligned: bool,
@@ -41,12 +65,37 @@ pub struct DmarcResult {
   pub disposition: DmarcPolicyAction,
 }
 
+/// Selects the unique `v=DMARC1` TXT record from a DNS TXT answer set.
+///
+/// Ignores unrelated TXT records. Returns `Ok(None)` when no DMARC record is
+/// present and `Err(Error::DmarcMultipleRecords)` when more than one exists.
+pub fn select_dmarc_txt<'a>(txt_li: &[&'a str]) -> Result<Option<&'a str>> {
+  let mut matched: Option<&'a str> = None;
+  for &txt in txt_li {
+    let trimmed = txt.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("v=DMARC1")
+      && (rest.is_empty()
+        || rest.starts_with(';')
+        || rest.starts_with(|c: char| c.is_ascii_whitespace()))
+    {
+      if matched.is_some() {
+        return Err(Error::DmarcMultipleRecords);
+      }
+      matched = Some(txt);
+    }
+  }
+  Ok(matched)
+}
+
 impl DmarcPolicy {
   /// Parses a DMARC DNS TXT record (`v=DMARC1; p=...; ...`) without regular expressions.
   pub fn parse(raw: &str) -> Result<Self> {
     let mut seen_tag: HashSet<String> = HashSet::new();
     let mut policy: Option<DmarcPolicyAction> = None;
     let mut subdomain_policy: Option<DmarcPolicyAction> = None;
+    let mut np_policy: Option<DmarcPolicyAction> = None;
+    let mut psd = DmarcPsd::Unknown;
+    let mut testing = false;
     let mut adkim = DmarcAlignMode::Relaxed;
     let mut aspf = DmarcAlignMode::Relaxed;
     let mut pct = 100u8;
@@ -84,12 +133,15 @@ impl DmarcPolicy {
         "v" => return Err(Error::DmarcDuplicateTag),
         "p" => policy = Some(parse_action(val)?),
         "sp" => subdomain_policy = Some(parse_action(val)?),
+        "np" => np_policy = Some(parse_action(val)?),
+        "psd" => psd = parse_psd(val)?,
+        "t" => testing = parse_testing(val)?,
         "adkim" => adkim = parse_align_mode(val)?,
         "aspf" => aspf = parse_align_mode(val)?,
         "pct" => pct = parse_pct(val)?,
         "rua" => rua_li = parse_uri_li(val)?,
         "ruf" => ruf_li = parse_uri_li(val)?,
-        // Unknown tags are ignored per RFC 7489 §6.3.
+        // Unknown tags are ignored per RFC 7489 §6.3 / RFC 9989.
         _ => {}
       }
     }
@@ -101,6 +153,9 @@ impl DmarcPolicy {
     Ok(Self {
       policy: policy.ok_or(Error::DmarcMissingTag)?,
       subdomain_policy,
+      np_policy,
+      psd,
+      testing,
       adkim,
       aspf,
       pct,
@@ -126,12 +181,56 @@ impl DmarcPolicy {
       spf_domain.is_some_and(|d| check_domain_align(header_from, d, self.aspf, &org_domain_fn));
     let pass = dkim_aligned || spf_aligned;
 
-    let disposition = if pass {
+    let disposition = if pass || self.testing {
       DmarcPolicyAction::None
     } else if is_subdomain {
       self.subdomain_policy.unwrap_or(self.policy)
     } else {
       self.policy
+    };
+
+    DmarcResult {
+      dkim_aligned,
+      spf_aligned,
+      pass,
+      disposition,
+    }
+  }
+
+  /// Evaluates alignment with RFC 9989 `np=`, `t=`, and `pct=` sampling options.
+  pub fn evaluate_sampled(
+    &self,
+    header_from: &str,
+    dkim_domain_li: &[&str],
+    spf_domain: Option<&str>,
+    opts: DmarcEvalOpts,
+    org_domain_fn: impl Fn(&str) -> &str,
+  ) -> DmarcResult {
+    let dkim_aligned = dkim_domain_li
+      .iter()
+      .any(|d| check_domain_align(header_from, d, self.adkim, &org_domain_fn));
+    let spf_aligned =
+      spf_domain.is_some_and(|d| check_domain_align(header_from, d, self.aspf, &org_domain_fn));
+    let pass = dkim_aligned || spf_aligned;
+
+    let raw_action = if opts.is_nxdomain {
+      self.np_policy.unwrap_or_else(|| {
+        if opts.is_subdomain {
+          self.subdomain_policy.unwrap_or(self.policy)
+        } else {
+          self.policy
+        }
+      })
+    } else if opts.is_subdomain {
+      self.subdomain_policy.unwrap_or(self.policy)
+    } else {
+      self.policy
+    };
+
+    let disposition = if pass || self.testing || !self.should_apply_pct(opts.bucket) {
+      DmarcPolicyAction::None
+    } else {
+      raw_action
     };
 
     DmarcResult {
@@ -163,6 +262,269 @@ impl DmarcPolicy {
   pub const fn should_apply_pct(&self, bucket: u8) -> bool {
     bucket < self.pct
   }
+}
+
+/// DNS answer fed into [`DmarcEval::feed_dns`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DmarcDnsAnswer {
+  Txt(Vec<String>),
+  NotFound,
+  TempError,
+}
+
+/// Step returned by [`DmarcEval::step`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DmarcStep {
+  /// Caller must query TXT records at `name` (`_dmarc.<candidate>`).
+  NeedDns { name: String },
+  /// Tree walk completed with resolved policy, organizational domain, and evaluation result.
+  Done(DmarcEvalOutcome),
+}
+
+/// Final disposition produced by [`DmarcEval`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DmarcEvalOutcome {
+  /// No DMARC policy discovered along the tree walk.
+  NoPolicy,
+  /// Multiple `v=DMARC1` TXT records found at a domain in the walk.
+  MultipleRecords,
+  /// Transient DNS lookup failure aborted policy discovery.
+  TempError,
+  /// Policy discovered and evaluated against the supplied DKIM/SPF identifiers.
+  Policy {
+    policy_domain: String,
+    org_domain: String,
+    policy: DmarcPolicy,
+    result: DmarcResult,
+  },
+}
+
+/// Zero-IO step-driven RFC 9989 DMARC DNS tree walk evaluator (up to 8 queries).
+///
+/// Walks from `header_from` upward through parent labels (bounded by
+/// [`DMARC_MAX_TREE_WALK`]), discovering exact or parent DMARC records as well
+/// as `psd=y` boundaries so multi-label public suffixes (`co.uk`, etc.) never
+/// align distinct registrable domains (`evil.co.uk` vs `victim.co.uk`).
+pub struct DmarcEval {
+  header_from: String,
+  dkim_domain_li: Vec<String>,
+  spf_domain: Option<String>,
+  is_nxdomain: bool,
+  pct_bucket: u8,
+  candidate_li: Vec<String>,
+  idx: usize,
+  /// `(candidate_index, policy)` for records observed along the walk.
+  found_li: Vec<(usize, DmarcPolicy)>,
+  done: Option<DmarcEvalOutcome>,
+}
+
+impl DmarcEval {
+  /// Builds a tree-walk evaluator for `header_from` using discovered DKIM `d=`
+  /// domains and optional SPF domain.
+  pub fn new(header_from: &str, dkim_domain_li: &[&str], spf_domain: Option<&str>) -> Self {
+    let from_clean = header_from
+      .trim()
+      .trim_end_matches('.')
+      .to_ascii_lowercase();
+    let candidate_li = build_tree_candidates(&from_clean);
+    let done = if candidate_li.is_empty() {
+      Some(DmarcEvalOutcome::NoPolicy)
+    } else {
+      None
+    };
+    Self {
+      header_from: from_clean,
+      dkim_domain_li: dkim_domain_li.iter().map(|d| (*d).to_owned()).collect(),
+      spf_domain: spf_domain.map(ToOwned::to_owned),
+      is_nxdomain: false,
+      pct_bucket: 0,
+      candidate_li,
+      idx: 0,
+      found_li: Vec::new(),
+      done,
+    }
+  }
+
+  /// Marks whether the `From` domain was NXDOMAIN so `np=` policy applies if published.
+  pub fn with_nxdomain(mut self, nx: bool) -> Self {
+    self.is_nxdomain = nx;
+    self
+  }
+
+  /// Sets the `0..100` deterministic sampling bucket applied against `pct=`.
+  pub fn with_pct_bucket(mut self, bucket: u8) -> Self {
+    self.pct_bucket = bucket;
+    self
+  }
+
+  /// Advances the state machine and returns the next `_dmarc.<domain>` TXT lookup or final outcome.
+  pub fn step(&self) -> DmarcStep {
+    if let Some(outcome) = &self.done {
+      return DmarcStep::Done(outcome.clone());
+    }
+    if let Some(dom) = self.candidate_li.get(self.idx) {
+      return DmarcStep::NeedDns {
+        name: format!("_dmarc.{dom}"),
+      };
+    }
+    DmarcStep::Done(DmarcEvalOutcome::NoPolicy)
+  }
+
+  /// Feeds the DNS TXT answer for the pending query returned by [`Self::step`].
+  pub fn feed_dns(&mut self, ans: DmarcDnsAnswer) {
+    if self.done.is_some() {
+      return;
+    }
+    match ans {
+      DmarcDnsAnswer::TempError => {
+        self.done = Some(DmarcEvalOutcome::TempError);
+        return;
+      }
+      DmarcDnsAnswer::NotFound => {}
+      DmarcDnsAnswer::Txt(records) => {
+        let refs: Vec<&str> = records.iter().map(String::as_str).collect();
+        match select_dmarc_txt(&refs) {
+          Ok(Some(raw)) => {
+            if let Ok(pol) = DmarcPolicy::parse(raw) {
+              self.found_li.push((self.idx, pol));
+            }
+          }
+          Ok(None) => {}
+          Err(Error::DmarcMultipleRecords) => {
+            self.done = Some(DmarcEvalOutcome::MultipleRecords);
+            return;
+          }
+          Err(_) => {}
+        }
+      }
+    }
+
+    // Check early-stop once we observed a PSD boundary above an existing policy,
+    // or a PSD record directly above the current label when exact domain had none.
+    let just_found_psd = self
+      .found_li
+      .last()
+      .is_some_and(|(pos, pol)| *pos == self.idx && pol.psd == DmarcPsd::Yes);
+    self.idx += 1;
+
+    if just_found_psd || self.idx >= self.candidate_li.len() {
+      self.finalize_walk();
+    }
+  }
+
+  /// Resolves the tree walk using an optional explicit PSL organizational-domain callback
+  /// (`fallback_org_domain` or real PSL), bypassing DNS discovery of `psd=y` if provided.
+  pub fn finalize_with_org_fn(&mut self, org_domain_fn: Option<&dyn Fn(&str) -> &str>) {
+    if self.done.is_some() {
+      return;
+    }
+    self.finalize_inner(org_domain_fn);
+  }
+
+  fn finalize_walk(&mut self) {
+    self.finalize_inner(None);
+  }
+
+  fn finalize_inner(&mut self, org_domain_fn: Option<&dyn Fn(&str) -> &str>) {
+    // Choose the policy closest to header_from (smallest candidate index).
+    let Some((pol_idx, policy)) = self.found_li.first().cloned() else {
+      self.done = Some(DmarcEvalOutcome::NoPolicy);
+      return;
+    };
+    let policy_domain = self.candidate_li[pol_idx].clone();
+
+    // Determine organizational domain:
+    // 1) If a parent record explicitly asserts `psd=y`, org_domain is 1 label below that PSD.
+    // 2) Else if an explicit org_domain callback (PSL) is provided, use it.
+    // 3) Else the policy domain discovered via tree walk is the organizational boundary
+    //    unless it has `psd=y` itself.
+    let org_domain = if let Some((psd_idx, _)) = self
+      .found_li
+      .iter()
+      .find(|(idx, pol)| *idx > 0 && pol.psd == DmarcPsd::Yes)
+    {
+      self.candidate_li[psd_idx - 1].clone()
+    } else if let Some(psl) = org_domain_fn {
+      psl(&self.header_from)
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+    } else {
+      policy_domain.clone()
+    };
+
+    let is_subdomain = self.header_from != org_domain;
+    let dkim_refs: Vec<&str> = self.dkim_domain_li.iter().map(String::as_str).collect();
+    let result = policy.evaluate_sampled(
+      &self.header_from,
+      &dkim_refs,
+      self.spf_domain.as_deref(),
+      DmarcEvalOpts {
+        is_subdomain,
+        is_nxdomain: self.is_nxdomain,
+        bucket: self.pct_bucket,
+      },
+      |dom| {
+        if let Some(psl) = org_domain_fn {
+          psl(dom)
+        } else {
+          // Without an external PSL, match strict subtree under the discovered org_domain:
+          // any candidate that equals or is a subdomain of `org_domain` shares `org_domain`;
+          // outside domains (such as `evil.co.uk` when org_domain is `victim.co.uk`) return
+          // themselves so they never align!
+          let clean = dom.trim().trim_end_matches('.');
+          if clean.eq_ignore_ascii_case(&org_domain) || is_subdomain_of(clean, &org_domain) {
+            &clean[clean.len() - org_domain.len()..]
+          } else {
+            clean
+          }
+        }
+      },
+    );
+
+    self.done = Some(DmarcEvalOutcome::Policy {
+      policy_domain,
+      org_domain,
+      policy,
+      result,
+    });
+  }
+}
+
+/// Builds RFC 9989 §4.10 candidate domain list capped at [`DMARC_MAX_TREE_WALK`] queries.
+fn build_tree_candidates(domain: &str) -> Vec<String> {
+  if domain.is_empty() {
+    return Vec::new();
+  }
+  let labels: Vec<&str> = domain.split('.').filter(|l| !l.is_empty()).collect();
+  if labels.is_empty() {
+    return Vec::new();
+  }
+  if labels.len() == 1 {
+    return vec![labels[0].to_owned()];
+  }
+
+  let mut out = Vec::with_capacity(DMARC_MAX_TREE_WALK);
+  out.push(labels.join("."));
+
+  // Stop above 2-label candidates (do not query single-label TLDs in normal walk),
+  // jumping to the top `DMARC_MAX_TREE_WALK - 1` parent levels when depth > 8.
+  let max_parents = DMARC_MAX_TREE_WALK - 1;
+  let last_two_start = labels.len().saturating_sub(2);
+  let start_idx = if last_two_start > max_parents {
+    last_two_start - max_parents + 1
+  } else {
+    1
+  };
+  for idx in start_idx..=last_two_start {
+    out.push(labels[idx..].join("."));
+  }
+  out
+}
+
+fn is_subdomain_of(candidate: &str, parent: &str) -> bool {
+  candidate.len() > parent.len()
+    && candidate[candidate.len() - parent.len()..].eq_ignore_ascii_case(parent)
+    && candidate.as_bytes()[candidate.len() - parent.len() - 1] == b'.'
 }
 
 /// Lightweight fallback organizational domain extractor returning the last two DNS labels.
@@ -214,6 +576,28 @@ fn parse_action(val: &str) -> Result<DmarcPolicyAction> {
   }
 }
 
+fn parse_psd(val: &str) -> Result<DmarcPsd> {
+  if val.eq_ignore_ascii_case("u") {
+    Ok(DmarcPsd::Unknown)
+  } else if val.eq_ignore_ascii_case("y") {
+    Ok(DmarcPsd::Yes)
+  } else if val.eq_ignore_ascii_case("n") {
+    Ok(DmarcPsd::No)
+  } else {
+    Err(Error::DmarcInvalidValue)
+  }
+}
+
+fn parse_testing(val: &str) -> Result<bool> {
+  if val.eq_ignore_ascii_case("y") {
+    Ok(true)
+  } else if val.eq_ignore_ascii_case("n") {
+    Ok(false)
+  } else {
+    Err(Error::DmarcInvalidValue)
+  }
+}
+
 fn parse_align_mode(val: &str) -> Result<DmarcAlignMode> {
   if val.eq_ignore_ascii_case("r") {
     Ok(DmarcAlignMode::Relaxed)
@@ -235,14 +619,51 @@ fn parse_pct(val: &str) -> Result<u8> {
   Ok(pct)
 }
 
+/// Validates RFC 7489 / RFC 9989 DMARC report URI list: `mailto:<local>@<domain>[!<size>[k|m|g|t]]`.
 fn parse_uri_li(val: &str) -> Result<Vec<String>> {
   let mut out = Vec::new();
   for item in val.split(',') {
     let uri = item.trim();
-    if uri.is_empty() {
+    if uri.is_empty()
+      || uri
+        .bytes()
+        .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+    {
+      return Err(Error::DmarcInvalidValue);
+    }
+    let (addr_part, size_part) = match uri.split_once('!') {
+      Some((a, s)) => (a, Some(s)),
+      None => (uri, None),
+    };
+    if addr_part.len() < 7 || !addr_part[..7].eq_ignore_ascii_case("mailto:") {
+      return Err(Error::DmarcInvalidValue);
+    }
+    let mailbox = &addr_part[7..];
+    let (local, dom) = mailbox.split_once('@').ok_or(Error::DmarcInvalidValue)?;
+    if local.is_empty() || dom.is_empty() || dom.contains('@') || !dom.contains('.') {
+      return Err(Error::DmarcInvalidValue);
+    }
+    if let Some(sz) = size_part
+      && !valid_uri_size(sz)
+    {
       return Err(Error::DmarcInvalidValue);
     }
     out.push(uri.to_owned());
   }
   Ok(out)
+}
+
+fn valid_uri_size(sz: &str) -> bool {
+  if sz.is_empty() {
+    return false;
+  }
+  let last = sz.as_bytes()[sz.len() - 1];
+  let digits = if matches!(last.to_ascii_lowercase(), b'k' | b'm' | b'g' | b't') {
+    &sz[..sz.len() - 1]
+  } else {
+    sz
+  };
+  !digits.is_empty()
+    && digits.bytes().all(|b| b.is_ascii_digit())
+    && digits.parse::<u64>().is_ok_and(|n| n > 0)
 }

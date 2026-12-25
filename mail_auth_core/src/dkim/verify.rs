@@ -1,6 +1,5 @@
-//! Zero-regex DKIM signature parsing and verification (`verify` feature).
+//! Zero-regex DKIM signature parsing and hardened verification (`verify` feature).
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signature as EdSignature, VerifyingKey};
 use ihash::{HashMap, HashMapExt, HashSet, HashSetExt};
 use num_bigint_dig::BigUint;
@@ -10,11 +9,134 @@ use sha2::{Digest, Sha256};
 use crate::{
   dkim::{
     DkimAlg, DkimCanon, ED25519_PUB_LEN, ED25519_SIG_LEN,
-    canon::{feed_header, hash_body, lower_ascii_name, split_msg},
+    canon::{
+      ct_eq, decode_b64_fws, feed_header, hash_body_checked, lower_ascii_name, split_msg,
+      strip_b_tag_value, strip_fws, trim_fws,
+    },
     rsa_pkcs1v15_sha256_verify,
   },
   error::{Error, Result},
 };
+
+/// Minimum unconditional RSA key size enforced on parsing to reject broken 512/768-bit keys.
+const MIN_RSA_PARSE_BITS: usize = 1024;
+/// Default strict minimum RSA key size recommended for modern mail acceptance.
+pub const DEFAULT_MIN_RSA_BITS: usize = 2048;
+
+/// Verification policy controls for DKIM signature validation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DkimVerifyOpts {
+  /// Optional current Unix timestamp for checking `x=` expiration and `t=` future skew.
+  pub now_unix_sec: Option<u64>,
+  /// Maximum tolerated clock skew for `t=` timestamps ahead of `now_unix_sec`.
+  pub max_clock_skew_sec: u64,
+  /// Minimum accepted RSA modulus bit length.
+  pub min_rsa_bits: usize,
+  /// Reject signatures specifying `l=` smaller than the full message body length.
+  pub reject_body_truncation: bool,
+}
+
+impl Default for DkimVerifyOpts {
+  fn default() -> Self {
+    Self {
+      now_unix_sec: None,
+      max_clock_skew_sec: 300,
+      min_rsa_bits: DEFAULT_MIN_RSA_BITS,
+      reject_body_truncation: false,
+    }
+  }
+}
+
+/// Parsed DKIM DNS TXT key record including policy flags (`t=y`, `t=s`).
+#[derive(Debug, Clone)]
+pub struct DkimTxtRecord {
+  pub pub_key: DkimPublicKey,
+  /// `t=y` testing mode flag.
+  pub testing: bool,
+  /// `t=s` strict alignment flag requiring `i=` domain to match `d=` exactly.
+  pub strict_domain: bool,
+}
+
+impl DkimTxtRecord {
+  /// Parses a DKIM DNS TXT record (`v=DKIM1; k=rsa|ed25519; p=...`), rejecting
+  /// duplicate tags, revoked empty `p=`, and unknown service constraints.
+  pub fn parse_txt(txt: &str) -> Result<Self> {
+    let mut seen_tag: HashSet<String> = HashSet::new();
+    let mut alg_kind = "rsa";
+    let mut p_val: Option<&str> = None;
+    let mut testing = false;
+    let mut strict_domain = false;
+    let mut is_first = true;
+
+    for part in txt.split(';') {
+      let part = trim_fws(part);
+      if part.is_empty() {
+        continue;
+      }
+      let (raw_name, raw_val) = part.split_once('=').ok_or(Error::InvalidPublicKey)?;
+      let name = trim_fws(raw_name).to_ascii_lowercase();
+      let val = trim_fws(raw_val);
+      if name.is_empty() || !seen_tag.insert(name.clone()) {
+        return Err(Error::InvalidPublicKey);
+      }
+
+      if is_first && name == "v" && !val.eq_ignore_ascii_case("DKIM1") {
+        return Err(Error::InvalidPublicKey);
+      }
+      is_first = false;
+
+      match name.as_str() {
+        "v" => {
+          if !val.eq_ignore_ascii_case("DKIM1") {
+            return Err(Error::InvalidPublicKey);
+          }
+        }
+        "k" => alg_kind = val,
+        "p" => p_val = Some(val),
+        "s" => {
+          let email_ok = val
+            .split(':')
+            .any(|s| matches!(trim_fws(s).to_ascii_lowercase().as_str(), "*" | "email"));
+          if !email_ok {
+            return Err(Error::InvalidPublicKey);
+          }
+        }
+        "t" => {
+          for flag in val.split(':') {
+            let f = trim_fws(flag);
+            if f.eq_ignore_ascii_case("y") {
+              testing = true;
+            } else if f.eq_ignore_ascii_case("s") {
+              strict_domain = true;
+            }
+          }
+        }
+        _ => {}
+      }
+    }
+
+    let p_str = p_val.ok_or(Error::InvalidPublicKey)?;
+    if p_str.is_empty() {
+      // Empty p= indicates a revoked key (RFC 6376 §3.6.1).
+      return Err(Error::InvalidPublicKey);
+    }
+    let key_byte_li = decode_b64_fws(p_str)?;
+
+    let pub_key = if alg_kind.eq_ignore_ascii_case("rsa") {
+      DkimPublicKey::from_raw(DkimAlg::Rsa2048Sha256, &key_byte_li)?
+    } else if alg_kind.eq_ignore_ascii_case("ed25519") {
+      DkimPublicKey::from_raw(DkimAlg::Ed25519Sha256, &key_byte_li)?
+    } else {
+      return Err(Error::UnsupportedAlg);
+    };
+
+    Ok(Self {
+      pub_key,
+      testing,
+      strict_domain,
+    })
+  }
+}
 
 /// Parsed DKIM-Signature header retaining original raw header line for canonicalized verification.
 #[derive(Debug, Clone)]
@@ -35,7 +157,7 @@ pub struct DkimSignature<'a> {
 }
 
 impl<'a> DkimSignature<'a> {
-  /// Parses a `DKIM-Signature` header line (with or without leading `DKIM-Signature:`).
+  /// Parses a `DKIM-Signature` header line, enforcing `v=1` first and rejecting duplicate tags.
   pub fn parse(input: &'a str) -> Result<Self> {
     let trimmed = input.trim_end_matches(['\r', '\n']);
     let (raw_line, value) = match split_sig_header(trimmed) {
@@ -44,7 +166,7 @@ impl<'a> DkimSignature<'a> {
     };
 
     let mut seen_tag: HashSet<String> = HashSet::new();
-    let mut version: Option<&str> = None;
+    let mut is_first = true;
     let mut alg: Option<DkimAlg> = None;
     let mut header_canon = DkimCanon::Simple;
     let mut body_canon = DkimCanon::Simple;
@@ -74,8 +196,16 @@ impl<'a> DkimSignature<'a> {
       }
       let val = trim_fws(raw_val);
 
+      if is_first {
+        if tag_key != "v" || val != "1" {
+          return Err(Error::InvalidDkimTag);
+        }
+        is_first = false;
+        continue;
+      }
+
       match tag_key.as_str() {
-        "v" => version = Some(val),
+        "v" => return Err(Error::InvalidDkimTag),
         "a" => alg = Some(DkimAlg::from_tag(val)?),
         "c" => {
           let (hc, bc) = parse_canon(val)?;
@@ -105,8 +235,20 @@ impl<'a> DkimSignature<'a> {
           }
           header_li = Some(list);
         }
-        "bh" => body_hash = Some(decode_b64_fws(val)?),
-        "b" => sig = Some(decode_b64_fws(val)?),
+        "bh" => {
+          let decoded = decode_b64_fws(val)?;
+          if decoded.is_empty() {
+            return Err(Error::InvalidDkimTag);
+          }
+          body_hash = Some(decoded);
+        }
+        "b" => {
+          let decoded = decode_b64_fws(val)?;
+          if decoded.is_empty() {
+            return Err(Error::InvalidDkimTag);
+          }
+          sig = Some(decoded);
+        }
         "l" => {
           let n = val.parse::<usize>().map_err(|_| Error::InvalidDkimTag)?;
           body_limit = Some(n);
@@ -124,7 +266,7 @@ impl<'a> DkimSignature<'a> {
       }
     }
 
-    if version != Some("1") {
+    if is_first {
       return Err(Error::InvalidDkimTag);
     }
 
@@ -156,51 +298,19 @@ pub enum DkimPublicKey {
 impl DkimPublicKey {
   /// Parses a DKIM DNS TXT record (`v=DKIM1; k=rsa|ed25519; p=...`).
   pub fn parse_txt(txt: &str) -> Result<Self> {
-    let mut alg_kind = "rsa";
-    let mut p_val: Option<&str> = None;
-
-    for part in txt.split(';') {
-      let part = trim_fws(part);
-      if part.is_empty() {
-        continue;
-      }
-      let (raw_name, raw_val) = part.split_once('=').ok_or(Error::InvalidPublicKey)?;
-      let name = trim_fws(raw_name).to_ascii_lowercase();
-      let val = trim_fws(raw_val);
-      match name.as_str() {
-        "v" => {
-          if !val.eq_ignore_ascii_case("DKIM1") {
-            return Err(Error::InvalidPublicKey);
-          }
-        }
-        "k" => alg_kind = val,
-        "p" => p_val = Some(val),
-        _ => {}
-      }
-    }
-
-    let p_str = p_val.ok_or(Error::InvalidPublicKey)?;
-    if p_str.is_empty() {
-      // Empty p= indicates a revoked key (RFC 6376 §3.6.1).
-      return Err(Error::InvalidPublicKey);
-    }
-    let key_byte_li = decode_b64_fws(p_str)?;
-
-    if alg_kind.eq_ignore_ascii_case("rsa") {
-      Self::from_raw(DkimAlg::Rsa2048Sha256, &key_byte_li)
-    } else if alg_kind.eq_ignore_ascii_case("ed25519") {
-      Self::from_raw(DkimAlg::Ed25519Sha256, &key_byte_li)
-    } else {
-      Err(Error::UnsupportedAlg)
-    }
+    Ok(DkimTxtRecord::parse_txt(txt)?.pub_key)
   }
 
   /// Constructs a public key from raw DER (RSA SPKI) or raw 32-byte key (Ed25519).
+  /// Rejects weak RSA moduli below 1024 bits.
   pub fn from_raw(alg: DkimAlg, byte_li: &[u8]) -> Result<Self> {
     match alg {
       DkimAlg::Rsa2048Sha256 => {
         let pk = PublicKey::from_public_key_der(byte_li).map_err(|_| Error::InvalidPublicKey)?;
         let n = BigUint::from_bytes_be(&pk.n_bytes());
+        if n.bits() < MIN_RSA_PARSE_BITS {
+          return Err(Error::WeakKey);
+        }
         let e = BigUint::from_bytes_be(&pk.e_bytes());
         Ok(Self::Rsa { n, e })
       }
@@ -214,15 +324,177 @@ impl DkimPublicKey {
   }
 }
 
+/// Outcome of verifying a single `DKIM-Signature` header within a multi-signature message.
+#[derive(Debug)]
+pub struct DkimSigCheck<'a> {
+  pub sig: Result<DkimSignature<'a>>,
+  pub result: Result<()>,
+}
+
+/// Verifies a parsed DKIM signature using explicit [`DkimTxtRecord`] policy flags
+/// (`t=s` strict alignment) and [`DkimVerifyOpts`].
+pub fn verify_dkim_with_opts(
+  raw_msg: &[u8],
+  sig: &DkimSignature<'_>,
+  txt: &DkimTxtRecord,
+  opts: &DkimVerifyOpts,
+) -> Result<()> {
+  verify_sig_constraints(sig, txt.strict_domain, opts)?;
+  verify_dkim_crypto(raw_msg, sig, &txt.pub_key, opts)
+}
+
 /// Verifies a parsed DKIM signature against `raw_msg` using a pre-parsed `DkimPublicKey`.
 pub fn verify_dkim_signature(
   raw_msg: &[u8],
   sig: &DkimSignature<'_>,
   pub_key: &DkimPublicKey,
 ) -> Result<()> {
+  let opts = DkimVerifyOpts {
+    min_rsa_bits: MIN_RSA_PARSE_BITS,
+    ..DkimVerifyOpts::default()
+  };
+  verify_sig_constraints(sig, false, &opts)?;
+  verify_dkim_crypto(raw_msg, sig, pub_key, &opts)
+}
+
+/// Verifies a parsed DKIM signature using explicit [`DkimVerifyOpts`] against `pub_key`.
+pub fn verify_dkim_signature_with_opts(
+  raw_msg: &[u8],
+  sig: &DkimSignature<'_>,
+  pub_key: &DkimPublicKey,
+  opts: &DkimVerifyOpts,
+) -> Result<()> {
+  verify_sig_constraints(sig, false, opts)?;
+  verify_dkim_crypto(raw_msg, sig, pub_key, opts)
+}
+
+/// Verifies a parsed DKIM signature using a DNS TXT record value (`v=DKIM1; ...`).
+pub fn verify_dkim_txt(raw_msg: &[u8], sig: &DkimSignature<'_>, txt: &str) -> Result<()> {
+  let record = DkimTxtRecord::parse_txt(txt)?;
+  let opts = DkimVerifyOpts {
+    min_rsa_bits: MIN_RSA_PARSE_BITS,
+    ..DkimVerifyOpts::default()
+  };
+  verify_dkim_with_opts(raw_msg, sig, &record, &opts)
+}
+
+/// Verifies a parsed DKIM signature using raw public key bytes (SPKI DER for RSA, 32B for Ed25519).
+pub fn verify_dkim_raw(raw_msg: &[u8], sig: &DkimSignature<'_>, key_byte_li: &[u8]) -> Result<()> {
+  let pub_key = DkimPublicKey::from_raw(sig.alg, key_byte_li)?;
+  verify_dkim_signature(raw_msg, sig, &pub_key)
+}
+
+/// Locates the first `DKIM-Signature` header inside `raw_msg` and verifies it against `txt`.
+pub fn verify_dkim_msg(raw_msg: &[u8], txt: &str) -> Result<()> {
+  let (header_li, _) = split_msg(raw_msg);
+  let sig_line = header_li
+    .iter()
+    .find(|h| h.name.eq_ignore_ascii_case(b"dkim-signature"))
+    .ok_or(Error::HeaderMissing)?;
+  let sig_str = std::str::from_utf8(sig_line.line).map_err(|_| Error::InvalidDkimTag)?;
+  let sig = DkimSignature::parse(sig_str)?;
+  verify_dkim_txt(raw_msg, &sig, txt)
+}
+
+/// Iterates and verifies every `DKIM-Signature` header inside `raw_msg` using caller-supplied
+/// DNS TXT resolution `(domain, selector) -> Result<String>`, rather than stopping at the first.
+pub fn verify_dkim_all<'a>(
+  raw_msg: &'a [u8],
+  opts: &DkimVerifyOpts,
+  mut resolve_txt: impl FnMut(&str, &str) -> Result<String>,
+) -> Vec<DkimSigCheck<'a>> {
+  let (header_li, _) = split_msg(raw_msg);
+  let mut outcomes = Vec::new();
+  for hdr in &header_li {
+    if !hdr.name.eq_ignore_ascii_case(b"dkim-signature") {
+      continue;
+    }
+    let Ok(sig_str) = std::str::from_utf8(hdr.line) else {
+      outcomes.push(DkimSigCheck {
+        sig: Err(Error::InvalidDkimTag),
+        result: Err(Error::InvalidDkimTag),
+      });
+      continue;
+    };
+    let parsed = match DkimSignature::parse(sig_str) {
+      Ok(s) => s,
+      Err(err) => {
+        outcomes.push(DkimSigCheck {
+          sig: Err(err.clone()),
+          result: Err(err),
+        });
+        continue;
+      }
+    };
+    let res = resolve_txt(parsed.domain, parsed.selector)
+      .and_then(|txt| DkimTxtRecord::parse_txt(&txt))
+      .and_then(|rec| verify_dkim_with_opts(raw_msg, &parsed, &rec, opts));
+    outcomes.push(DkimSigCheck {
+      sig: Ok(parsed),
+      result: res,
+    });
+  }
+  outcomes
+}
+
+fn verify_sig_constraints(
+  sig: &DkimSignature<'_>,
+  strict_domain: bool,
+  opts: &DkimVerifyOpts,
+) -> Result<()> {
+  if let (Some(t), Some(x)) = (sig.timestamp, sig.expire)
+    && x <= t
+  {
+    return Err(Error::SignatureExpired);
+  }
+  if let Some(now) = opts.now_unix_sec {
+    if let Some(x) = sig.expire
+      && now > x
+    {
+      return Err(Error::SignatureExpired);
+    }
+    if let Some(t) = sig.timestamp
+      && t > now.saturating_add(opts.max_clock_skew_sec)
+    {
+      return Err(Error::SignatureExpired);
+    }
+  }
+  if let Some(identity) = sig.identity {
+    let (_, idomain) = identity.rsplit_once('@').ok_or(Error::IdentityMismatch)?;
+    let idom = idomain.trim_end_matches('.');
+    let ddom = sig.domain.trim_end_matches('.');
+    if idom.is_empty() || ddom.is_empty() {
+      return Err(Error::IdentityMismatch);
+    }
+    let aligned = if strict_domain {
+      idom.eq_ignore_ascii_case(ddom)
+    } else {
+      idom.eq_ignore_ascii_case(ddom)
+        || (idom.len() > ddom.len()
+          && idom[idom.len() - ddom.len()..].eq_ignore_ascii_case(ddom)
+          && idom.as_bytes()[idom.len() - ddom.len() - 1] == b'.')
+    };
+    if !aligned {
+      return Err(Error::IdentityMismatch);
+    }
+  }
+  Ok(())
+}
+
+fn verify_dkim_crypto(
+  raw_msg: &[u8],
+  sig: &DkimSignature<'_>,
+  pub_key: &DkimPublicKey,
+  opts: &DkimVerifyOpts,
+) -> Result<()> {
   let (msg_header_li, body) = split_msg(raw_msg);
 
-  let computed_bh = hash_body(body, sig.body_canon, sig.body_limit);
+  let computed_bh = hash_body_checked(
+    body,
+    sig.body_canon,
+    sig.body_limit,
+    opts.reject_body_truncation,
+  )?;
   if !ct_eq(&computed_bh, &sig.body_hash) {
     return Err(Error::BodyHashMismatch);
   }
@@ -257,6 +529,9 @@ pub fn verify_dkim_signature(
 
   match (sig.alg, pub_key) {
     (DkimAlg::Rsa2048Sha256, DkimPublicKey::Rsa { n, e }) => {
+      if n.bits() < opts.min_rsa_bits.max(MIN_RSA_PARSE_BITS) {
+        return Err(Error::WeakKey);
+      }
       rsa_pkcs1v15_sha256_verify(n, e, &digest, &sig.sig)
     }
     (DkimAlg::Ed25519Sha256, DkimPublicKey::Ed25519(vk)) => {
@@ -271,30 +546,6 @@ pub fn verify_dkim_signature(
     }
     _ => Err(Error::UnsupportedAlg),
   }
-}
-
-/// Verifies a parsed DKIM signature using a DNS TXT record value (`v=DKIM1; ...`).
-pub fn verify_dkim_txt(raw_msg: &[u8], sig: &DkimSignature<'_>, txt: &str) -> Result<()> {
-  let pub_key = DkimPublicKey::parse_txt(txt)?;
-  verify_dkim_signature(raw_msg, sig, &pub_key)
-}
-
-/// Verifies a parsed DKIM signature using raw public key bytes (SPKI DER for RSA, 32B for Ed25519).
-pub fn verify_dkim_raw(raw_msg: &[u8], sig: &DkimSignature<'_>, key_byte_li: &[u8]) -> Result<()> {
-  let pub_key = DkimPublicKey::from_raw(sig.alg, key_byte_li)?;
-  verify_dkim_signature(raw_msg, sig, &pub_key)
-}
-
-/// Locates the first `DKIM-Signature` header inside `raw_msg` and verifies it against `txt`.
-pub fn verify_dkim_msg(raw_msg: &[u8], txt: &str) -> Result<()> {
-  let (header_li, _) = split_msg(raw_msg);
-  let sig_line = header_li
-    .iter()
-    .find(|h| h.name.eq_ignore_ascii_case(b"dkim-signature"))
-    .ok_or(Error::HeaderMissing)?;
-  let sig_str = std::str::from_utf8(sig_line.line).map_err(|_| Error::InvalidDkimTag)?;
-  let sig = DkimSignature::parse(sig_str)?;
-  verify_dkim_txt(raw_msg, &sig, txt)
 }
 
 fn split_sig_header(input: &str) -> Option<&str> {
@@ -314,62 +565,4 @@ fn parse_canon(val: &str) -> Result<(DkimCanon, DkimCanon)> {
     )),
     None => Ok((DkimCanon::from_tag(val)?, DkimCanon::Simple)),
   }
-}
-
-/// Removes the value inside the `b=` tag while preserving everything else verbatim
-/// for canonicalized signature hashing (RFC 6376 §3.7).
-fn strip_b_tag_value(raw_line: &str) -> Result<String> {
-  let colon = raw_line.find(':').ok_or(Error::InvalidDkimTag)?;
-  let after_colon = colon + 1;
-  let bytes = raw_line.as_bytes();
-  let mut pos = after_colon;
-
-  while pos < bytes.len() {
-    let seg_end = bytes[pos..]
-      .iter()
-      .position(|&b| b == b';')
-      .map_or(bytes.len(), |off| pos + off);
-    let seg = &raw_line[pos..seg_end];
-    if let Some(eq_off) = seg.find('=') {
-      let name = trim_fws(&seg[..eq_off]);
-      if name.eq_ignore_ascii_case("b") {
-        let val_start = pos + eq_off + 1;
-        let mut out = String::with_capacity(raw_line.len());
-        out.push_str(&raw_line[..val_start]);
-        out.push_str(&raw_line[seg_end..]);
-        return Ok(out);
-      }
-    }
-    if seg_end >= bytes.len() {
-      break;
-    }
-    pos = seg_end + 1;
-  }
-  Err(Error::InvalidDkimTag)
-}
-
-fn decode_b64_fws(input: &str) -> Result<Vec<u8>> {
-  let compact = strip_fws(input);
-  STANDARD.decode(compact).map_err(|_| Error::InvalidBase64)
-}
-
-fn trim_fws(s: &str) -> &str {
-  s.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\r' | '\n'))
-}
-
-fn strip_fws(s: &str) -> String {
-  s.chars()
-    .filter(|c| !matches!(c, ' ' | '\t' | '\r' | '\n'))
-    .collect()
-}
-
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut diff = 0u8;
-  for (&x, &y) in a.iter().zip(b.iter()) {
-    diff |= x ^ y;
-  }
-  diff == 0
 }
