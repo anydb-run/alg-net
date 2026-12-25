@@ -493,7 +493,13 @@ fn verify_dkim_parsed(
         .and_modify(|c| *c += 1)
         .or_insert(0);
       if let Some(idx) = line_li.len().checked_sub(1 + *used) {
-        feed_header(&mut hasher, line_li[idx], sig.header_canon, &mut scratch, true);
+        feed_header(
+          &mut hasher,
+          line_li[idx],
+          sig.header_canon,
+          &mut scratch,
+          true,
+        );
       }
     }
   }

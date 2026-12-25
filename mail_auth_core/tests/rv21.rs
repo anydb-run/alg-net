@@ -463,7 +463,10 @@ ARC body.\r\n";
       verify_dkim_signature(&msg, &parsed, &pub_key),
       Err(Error::WeakKey)
     );
-    assert_eq!(verify_dkim_txt(&msg, &parsed, &weak_txt), Err(Error::WeakKey));
+    assert_eq!(
+      verify_dkim_txt(&msg, &parsed, &weak_txt),
+      Err(Error::WeakKey)
+    );
     assert_eq!(
       verify_dkim_raw(&msg, &parsed, weak_der.as_bytes()),
       Err(Error::WeakKey)
