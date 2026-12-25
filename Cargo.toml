@@ -4,11 +4,15 @@ cargo-features = ["panic-immediate-abort"]
 resolver = "3"
 members = [
   "aws_sigv4",
+  "dane_tlsa",
   "dns_wire",
   "drs_kdf",
   "mail_auth_core",
   "mapped_cidr",
   "mime_stream",
+  "scram_sha256",
+  "smtp_bounce",
+  "smtp_codec",
   "v6pool"
 ]
 

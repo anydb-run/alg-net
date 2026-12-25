@@ -1,0 +1,33 @@
+[package]
+name = "scram_sha256"
+homepage = "https://atomgit.com/anydb/alg-net/blob/main/scram_sha256/README.md"
+description = "Pure no-IO RFC 5802 and RFC 7677 SCRAM-SHA-256 / SCRAM-SHA-256-PLUS client and server state machines, verifier codec, and message parser"
+keywords = ["scram", "sasl", "authentication", "postgresql", "cryptography"]
+categories = ["authentication", "cryptography", "network-programming"]
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+include = ["/src/", "/examples/", "/tests/", "/README.md"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+base64 = "0.23.1"
+getrandom = "0.4.4"
+hmac = "0.13.0"
+itoa = "1.0.19"
+pbkdf2 = "0.13.0"
+sha2 = "0.11.3"
+stringprep = "0.1.5"
+subtle = "2.6.1"
+thiserror = "2"
+
+[dev-dependencies]
+aok = "0.1"
+ctor = "1"
+log = "0.4"
+log_init = "0.1"
