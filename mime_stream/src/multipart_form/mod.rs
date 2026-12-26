@@ -1,16 +1,17 @@
 mod fsm;
+mod header;
 
 use std::{error::Error as StdError, fmt, mem, result};
 
 use crate::{
-  DEFAULT_MAX_HEADER_LINE_BYTE, DEFAULT_MAX_HEADER_TOTAL_BYTE, Error, Result,
-  header::parse_content_type,
+  DEFAULT_MAX_HEADER_LINE_BYTE, DEFAULT_MAX_HEADER_TOTAL_BYTE, Error, Result, header::HeaderLineBuf,
 };
 
 /// Default total byte budget across all non-file text fields (`64 KiB`).
 pub const DEFAULT_MAX_FORM_TEXT_BYTE: usize = 64 * 1024;
 
-const MAX_BOUNDARY_BYTE: usize = 70;
+/// Default maximum number of parts accepted in a single multipart form stream.
+pub const DEFAULT_MAX_FORM_PART_COUNT: usize = 1024;
 
 /// Limits enforced by [`MultipartFormParser`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +20,7 @@ pub struct MultipartFormCfg {
   pub max_header_total_byte: usize,
   pub max_text_total_byte: usize,
   pub max_preamble_byte: usize,
+  pub max_part_count: usize,
 }
 
 impl Default for MultipartFormCfg {
@@ -28,6 +30,7 @@ impl Default for MultipartFormCfg {
       max_header_total_byte: DEFAULT_MAX_HEADER_TOTAL_BYTE,
       max_text_total_byte: DEFAULT_MAX_FORM_TEXT_BYTE,
       max_preamble_byte: DEFAULT_MAX_HEADER_TOTAL_BYTE,
+      max_part_count: DEFAULT_MAX_FORM_PART_COUNT,
     }
   }
 }
@@ -107,28 +110,7 @@ pub trait MultipartFormSink {
 
 /// Extracts and validates the boundary token from a `Content-Type: multipart/form-data` header.
 pub fn parse_multipart_form_boundary(content_type: &str) -> Result<String> {
-  let ct = parse_content_type(content_type);
-  if ct.media_type != "multipart/form-data" {
-    return Err(Error::MalformedMime("expected multipart/form-data"));
-  }
-  let Some(boundary) = ct.boundary else {
-    return Err(Error::MalformedMime("missing multipart boundary"));
-  };
-  validate_boundary(&boundary)?;
-  Ok(boundary)
-}
-
-fn validate_boundary(boundary: &str) -> Result<()> {
-  if boundary.is_empty() {
-    return Err(Error::MalformedMime("empty multipart boundary"));
-  }
-  if boundary.len() > MAX_BOUNDARY_BYTE {
-    return Err(Error::MalformedMime("multipart boundary exceeds 70 bytes"));
-  }
-  if boundary.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0')) {
-    return Err(Error::MalformedMime("invalid byte in multipart boundary"));
-  }
-  Ok(())
+  header::parse_http_content_type_boundary(content_type)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,16 +158,13 @@ pub struct MultipartFormParser {
   pub(super) suffix_buf: Vec<u8>,
   pub(super) emit_buf: Vec<u8>,
 
-  // Part header accumulator.
-  pub(super) line_buf: Vec<u8>,
-  pub(super) header_pending_cr: bool,
-  pub(super) header_total_byte: usize,
-  pub(super) header_acc: Vec<u8>,
-  pub(super) has_header_acc: bool,
+  // Part header state.
+  pub(super) header_line: HeaderLineBuf,
   pub(super) cur_disposition: Option<String>,
   pub(super) cur_content_type: Option<String>,
 
   // Active part state and bounded text accumulation.
+  pub(super) part_count: usize,
   pub(super) active_part: Option<ActivePart>,
   pub(super) text_buf: Vec<u8>,
   pub(super) text_total_byte: usize,
@@ -194,7 +173,7 @@ pub struct MultipartFormParser {
 impl MultipartFormParser {
   /// Constructs a parser for an already extracted multipart `boundary`.
   pub fn new(boundary: &str, cfg: MultipartFormCfg) -> Result<Self> {
-    validate_boundary(boundary)?;
+    header::validate_boundary(boundary)?;
     let mut delim = Vec::with_capacity(4 + boundary.len());
     delim.extend_from_slice(b"\r\n--");
     delim.extend_from_slice(boundary.as_bytes());
@@ -209,13 +188,10 @@ impl MultipartFormParser {
       tail: Vec::new(),
       suffix_buf: Vec::new(),
       emit_buf: Vec::new(),
-      line_buf: Vec::new(),
-      header_pending_cr: false,
-      header_total_byte: 0,
-      header_acc: Vec::new(),
-      has_header_acc: false,
+      header_line: HeaderLineBuf::default(),
       cur_disposition: None,
       cur_content_type: None,
+      part_count: 0,
       active_part: None,
       text_buf: Vec::new(),
       text_total_byte: 0,
@@ -350,7 +326,9 @@ impl MultipartFormParser {
           match self.step_part_body(chunk, pos)? {
             BodySlice::EmitBuf => return Ok(FormEvent::FileData(&self.emit_buf)),
             BodySlice::Chunk { start, end } => {
-              let slice = chunk.get(start..end).unwrap_or(&[]);
+              let Some(slice) = chunk.get(start..end) else {
+                return Err(Error::MalformedMime("invalid multipart body slice"));
+              };
               return Ok(FormEvent::FileData(slice));
             }
             BodySlice::NeedMore => return Ok(FormEvent::NeedMore),
@@ -366,25 +344,30 @@ impl MultipartFormParser {
     match self.state {
       FormState::Epilogue => Ok(FormEvent::Finished),
       FormState::BoundarySuffix {
+        from_preamble: false,
         dash_pending: 2,
         pending_cr: false,
         ..
       } => {
         self.suffix_buf.clear();
         self.state = FormState::Epilogue;
-        if let Some(part) = self.active_part.take() {
-          return Ok(match part {
-            ActivePart::Text { name } => {
-              let value = mem::take(&mut self.text_buf);
-              self.text_total_byte = self.text_total_byte.saturating_add(value.len());
-              FormEvent::TextField { name, value }
-            }
-            ActivePart::File => FormEvent::FileEnd,
-          });
+        if let Some(ev) = self.take_active_part_event() {
+          return Ok(ev);
         }
         Ok(FormEvent::Finished)
       }
       _ => Err(Error::MalformedMime("unclosed multipart stream")),
     }
+  }
+
+  pub(super) fn take_active_part_event(&mut self) -> Option<FormEvent<'static>> {
+    self.active_part.take().map(|part| match part {
+      ActivePart::Text { name } => {
+        let value = mem::take(&mut self.text_buf);
+        self.text_total_byte = self.text_total_byte.saturating_add(value.len());
+        FormEvent::TextField { name, value }
+      }
+      ActivePart::File => FormEvent::FileEnd,
+    })
   }
 }

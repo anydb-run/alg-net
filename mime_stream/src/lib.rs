@@ -12,8 +12,9 @@ pub use builder::MailBuilder;
 pub use dot::{DotStep, DotStuffer, DotUnstuffer};
 pub use error::{Error, Result};
 pub use multipart_form::{
-  DEFAULT_MAX_FORM_TEXT_BYTE, FormEvent, FormFileMeta, MultipartFormCfg, MultipartFormErr,
-  MultipartFormParser, MultipartFormSink, parse_multipart_form_boundary,
+  DEFAULT_MAX_FORM_PART_COUNT, DEFAULT_MAX_FORM_TEXT_BYTE, FormEvent, FormFileMeta,
+  MultipartFormCfg, MultipartFormErr, MultipartFormParser, MultipartFormSink,
+  parse_multipart_form_boundary,
 };
 pub use parser::{
   AttachmentMeta, DEFAULT_MAX_HEADER_LINE_BYTE, DEFAULT_MAX_HEADER_TOTAL_BYTE,

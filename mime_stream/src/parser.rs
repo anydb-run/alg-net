@@ -1,10 +1,11 @@
-use memchr::{memchr, memchr2};
+use memchr::memchr2;
 
 use crate::{
   Error, Result,
   header::{
-    ContentDisposition, ContentType, SnippetCollector, TransferEncoding, parse_address_list,
-    parse_content_disposition, parse_content_type,
+    ContentDisposition, ContentType, HeaderLineBuf, LineMode, SnippetCollector, TransferEncoding,
+    parse_address_list, parse_content_disposition, parse_content_type, split_header_colon,
+    trim_start_wsp,
   },
   rfc2047::decode_rfc2047,
 };
@@ -118,9 +119,7 @@ pub struct MimeParser {
   saw_any_byte: bool,
 
   // Header accumulation state.
-  line_buf: Vec<u8>,
-  header_pending_cr: bool,
-  header_total_byte: usize,
+  header_line: HeaderLineBuf,
   header_acc: Vec<u8>,
   has_header_acc: bool,
   part_header: PartHeaderAcc,
@@ -149,9 +148,7 @@ impl MimeParser {
       in_top_header: true,
       pos: 0,
       saw_any_byte: false,
-      line_buf: Vec::new(),
-      header_pending_cr: false,
-      header_total_byte: 0,
+      header_line: HeaderLineBuf::default(),
       header_acc: Vec::new(),
       has_header_acc: false,
       part_header: PartHeaderAcc::default(),
@@ -194,8 +191,8 @@ impl MimeParser {
 
     match self.section {
       Section::Header => {
-        if self.header_pending_cr || !self.line_buf.is_empty() {
-          self.header_pending_cr = false;
+        if self.header_line.pending_cr || !self.header_line.line_buf.is_empty() {
+          self.header_line.pending_cr = false;
           self.finish_header_line()?;
         }
         self.finish_header_section()?;
@@ -232,99 +229,50 @@ impl MimeParser {
   }
 
   fn feed_header(&mut self, data: &[u8]) -> Result<usize> {
-    let mut idx = 0usize;
-    if self.header_pending_cr {
-      self.header_pending_cr = false;
-      if data[0] == b'\n' {
-        self.pos += 1;
-        idx = 1;
-        self.charge_header_total(1)?;
-      }
+    let (consumed, line_ready) = self.header_line.step_chunk(
+      data,
+      self.cfg.max_header_line_byte,
+      self.cfg.max_header_total_byte,
+      LineMode::PermissiveEmail,
+    )?;
+    self.pos += consumed as u64;
+    if line_ready {
       self.finish_header_line()?;
-      return Ok(idx);
     }
-
-    let Some(rel) = memchr2(b'\r', b'\n', data) else {
-      self.push_header_bytes(data)?;
-      self.pos += data.len() as u64;
-      return Ok(data.len());
-    };
-
-    if rel > 0 {
-      self.push_header_bytes(&data[..rel])?;
-    }
-    let hit = data[rel];
-    if hit == b'\r' {
-      self.charge_header_total(1)?;
-      self.pos += (rel + 1) as u64;
-      if rel + 1 < data.len() && data[rel + 1] == b'\n' {
-        self.charge_header_total(1)?;
-        self.pos += 1;
-        self.finish_header_line()?;
-        Ok(rel + 2)
-      } else if rel + 1 < data.len() {
-        self.finish_header_line()?;
-        Ok(rel + 1)
-      } else {
-        self.header_pending_cr = true;
-        Ok(rel + 1)
-      }
-    } else {
-      self.charge_header_total(1)?;
-      self.pos += (rel + 1) as u64;
-      self.finish_header_line()?;
-      Ok(rel + 1)
-    }
-  }
-
-  #[inline]
-  fn charge_header_total(&mut self, add: usize) -> Result<()> {
-    self.header_total_byte = self.header_total_byte.saturating_add(add);
-    if self.header_total_byte > self.cfg.max_header_total_byte {
-      return Err(Error::HeaderTooLarge {
-        limit: self.cfg.max_header_total_byte,
-      });
-    }
-    Ok(())
-  }
-
-  fn push_header_bytes(&mut self, data: &[u8]) -> Result<()> {
-    if self.line_buf.len().saturating_add(data.len()) > self.cfg.max_header_line_byte {
-      return Err(Error::HeaderLineTooLong {
-        limit: self.cfg.max_header_line_byte,
-      });
-    }
-    self.charge_header_total(data.len())?;
-    self.line_buf.extend_from_slice(data);
-    Ok(())
+    Ok(consumed)
   }
 
   fn finish_header_line(&mut self) -> Result<()> {
-    if self.line_buf.is_empty() {
+    if self.header_line.line_buf.is_empty() {
       self.finish_header_section()?;
       return Ok(());
     }
 
-    let is_folded = matches!(self.line_buf[0], b' ' | b'\t');
+    let is_folded = matches!(
+      self.header_line.line_buf.first().copied(),
+      Some(b' ' | b'\t')
+    );
     if is_folded {
       if !self.has_header_acc {
         return Err(Error::MalformedHeader("unexpected folded header line"));
       }
       // Replace folded CRLF+WSP with a single space to preserve word separation.
-      let trimmed = trim_start_wsp(&self.line_buf);
+      let trimmed = trim_start_wsp(&self.header_line.line_buf);
       if !trimmed.is_empty() {
         self.header_acc.push(b' ');
         self.header_acc.extend_from_slice(trimmed);
       }
-      self.line_buf.clear();
+      self.header_line.line_buf.clear();
       return Ok(());
     }
 
     self.flush_header_acc()?;
     self.header_acc.clear();
-    self.header_acc.extend_from_slice(&self.line_buf);
+    self
+      .header_acc
+      .extend_from_slice(&self.header_line.line_buf);
     self.has_header_acc = true;
-    self.line_buf.clear();
+    self.header_line.line_buf.clear();
     Ok(())
   }
 
@@ -334,15 +282,7 @@ impl MimeParser {
     }
     self.has_header_acc = false;
 
-    let Some(colon) = memchr(b':', &self.header_acc) else {
-      return Err(Error::MalformedHeader("missing colon separator"));
-    };
-    if colon == 0 {
-      return Err(Error::MalformedHeader("empty header name"));
-    }
-
-    let name = &self.header_acc[..colon];
-    let raw_val = trim_wsp(&self.header_acc[colon + 1..]);
+    let (name, raw_val) = split_header_colon(&self.header_acc)?;
     let val = String::from_utf8_lossy(raw_val);
 
     if self.in_top_header {
@@ -608,11 +548,9 @@ impl MimeParser {
     self.prefix_buf.clear();
     self.eol_len = 0;
     self.body_line = BodyLineState::LineStart;
-    self.header_total_byte = 0;
-    self.line_buf.clear();
+    self.header_line.reset();
     self.header_acc.clear();
     self.has_header_acc = false;
-    self.header_pending_cr = false;
     self.part_header.clear();
 
     if closing {
@@ -676,23 +614,4 @@ impl MimeParser {
       self.snippet.push_raw(data);
     }
   }
-}
-
-#[inline]
-fn trim_start_wsp(raw: &[u8]) -> &[u8] {
-  let idx = raw
-    .iter()
-    .position(|&b| !matches!(b, b' ' | b'\t'))
-    .unwrap_or(raw.len());
-  &raw[idx..]
-}
-
-#[inline]
-fn trim_wsp(raw: &[u8]) -> &[u8] {
-  let s = trim_start_wsp(raw);
-  let end = s
-    .iter()
-    .rposition(|&b| !matches!(b, b' ' | b'\t'))
-    .map_or(0, |i| i + 1);
-  &s[..end]
 }

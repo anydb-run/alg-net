@@ -13,6 +13,9 @@ pub enum Error {
   #[error("form text fields total size exceeds limit of {limit} byte")]
   FormTextTooLarge { limit: usize },
 
+  #[error("multipart part count exceeds limit of {limit}")]
+  TooManyParts { limit: usize },
+
   #[error("multipart nesting depth exceeds limit of {limit}")]
   MaxNestDepth { limit: usize },
 

@@ -1,7 +1,154 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
-use memchr::memchr;
+use memchr::{memchr, memchr2};
 
-use crate::rfc2047::{Charset, decode_charset, decode_rfc2047, hex_val};
+use crate::{
+  Error, Result,
+  rfc2047::{Charset, decode_charset, decode_rfc2047, hex_val},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LineMode {
+  PermissiveEmail,
+  StrictCrlf,
+}
+
+#[derive(Default)]
+pub(crate) struct HeaderLineBuf {
+  pub(crate) line_buf: Vec<u8>,
+  pub(crate) pending_cr: bool,
+  pub(crate) total_byte: usize,
+}
+
+impl HeaderLineBuf {
+  pub(crate) fn reset(&mut self) {
+    self.line_buf.clear();
+    self.pending_cr = false;
+    self.total_byte = 0;
+  }
+
+  #[inline]
+  pub(crate) fn charge_total(&mut self, add: usize, max_total: usize) -> Result<()> {
+    self.total_byte = self.total_byte.saturating_add(add);
+    if self.total_byte > max_total {
+      return Err(Error::HeaderTooLarge { limit: max_total });
+    }
+    Ok(())
+  }
+
+  pub(crate) fn push_bytes(
+    &mut self,
+    data: &[u8],
+    max_line: usize,
+    max_total: usize,
+  ) -> Result<()> {
+    if self.line_buf.len().saturating_add(data.len()) > max_line {
+      return Err(Error::HeaderLineTooLong { limit: max_line });
+    }
+    self.charge_total(data.len(), max_total)?;
+    self.line_buf.extend_from_slice(data);
+    Ok(())
+  }
+
+  /// Advances one chunk toward the next header line ending and returns
+  /// `(consumed_bytes, line_ready)`.
+  pub(crate) fn step_chunk(
+    &mut self,
+    data: &[u8],
+    max_line: usize,
+    max_total: usize,
+    mode: LineMode,
+  ) -> Result<(usize, bool)> {
+    let Some(&first) = data.first() else {
+      return Ok((0, false));
+    };
+    if self.pending_cr {
+      self.pending_cr = false;
+      if first == b'\n' {
+        self.charge_total(1, max_total)?;
+        return Ok((1, true));
+      }
+      return match mode {
+        LineMode::StrictCrlf => Err(Error::MalformedHeader("bare carriage return in header")),
+        LineMode::PermissiveEmail => Ok((0, true)),
+      };
+    }
+
+    let Some(rel) = memchr2(b'\r', b'\n', data) else {
+      self.push_bytes(data, max_line, max_total)?;
+      return Ok((data.len(), false));
+    };
+
+    if let Some(head) = data.get(..rel)
+      && !head.is_empty()
+    {
+      self.push_bytes(head, max_line, max_total)?;
+    }
+    let Some(&hit) = data.get(rel) else {
+      return Err(Error::MalformedHeader("invalid header line terminator"));
+    };
+    if hit == b'\n' {
+      return match mode {
+        LineMode::StrictCrlf => Err(Error::MalformedHeader("bare newline in header")),
+        LineMode::PermissiveEmail => {
+          self.charge_total(1, max_total)?;
+          Ok((rel + 1, true))
+        }
+      };
+    }
+
+    self.charge_total(1, max_total)?;
+    match data.get(rel + 1).copied() {
+      Some(b'\n') => {
+        self.charge_total(1, max_total)?;
+        Ok((rel + 2, true))
+      }
+      Some(_) => match mode {
+        LineMode::StrictCrlf => Err(Error::MalformedHeader("bare carriage return in header")),
+        LineMode::PermissiveEmail => Ok((rel + 1, true)),
+      },
+      None => {
+        self.pending_cr = true;
+        Ok((rel + 1, false))
+      }
+    }
+  }
+}
+
+#[inline]
+pub(crate) fn trim_start_wsp(mut raw: &[u8]) -> &[u8] {
+  while let Some((&b, rest)) = raw.split_first() {
+    if matches!(b, b' ' | b'\t') {
+      raw = rest;
+    } else {
+      break;
+    }
+  }
+  raw
+}
+
+#[inline]
+pub(crate) fn trim_wsp(raw: &[u8]) -> &[u8] {
+  let mut s = trim_start_wsp(raw);
+  while let Some((&b, rest)) = s.split_last() {
+    if matches!(b, b' ' | b'\t') {
+      s = rest;
+    } else {
+      break;
+    }
+  }
+  s
+}
+
+#[inline]
+pub(crate) fn split_header_colon(line: &[u8]) -> Result<(&[u8], &[u8])> {
+  let Some(colon) = memchr(b':', line) else {
+    return Err(Error::MalformedHeader("missing colon separator"));
+  };
+  if colon == 0 {
+    return Err(Error::MalformedHeader("empty header name"));
+  }
+  Ok((&line[..colon], trim_wsp(&line[colon + 1..])))
+}
 
 /// Parsed `Content-Type` header metadata.
 pub(crate) struct ContentType {
@@ -26,7 +173,6 @@ impl Default for ContentType {
 #[derive(Default)]
 pub(crate) struct ContentDisposition {
   pub(crate) kind: Option<String>,
-  pub(crate) field_name: Option<String>,
   pub(crate) file_name: Option<String>,
 }
 
@@ -75,14 +221,11 @@ pub(crate) fn parse_content_disposition(val: &str) -> ContentDisposition {
     Some(main.to_ascii_lowercase())
   };
 
-  let mut field_name = None;
   let mut file_name = None;
   let mut file_name_ext = None;
 
   for (k, v, is_ext) in param_li {
-    if k.eq_ignore_ascii_case("name") {
-      field_name = Some(decode_rfc2047(&v));
-    } else if k.eq_ignore_ascii_case("filename") {
+    if k.eq_ignore_ascii_case("filename") {
       if is_ext {
         file_name_ext = decode_rfc2231_value(&v);
       } else {
@@ -93,7 +236,6 @@ pub(crate) fn parse_content_disposition(val: &str) -> ContentDisposition {
 
   ContentDisposition {
     kind,
-    field_name,
     file_name: file_name_ext.or(file_name),
   }
 }
@@ -160,12 +302,16 @@ fn split_header_param(val: &str) -> (&str, Vec<(String, String, bool)>) {
     }
   }
 
-  let main_end = split_li.first().copied().unwrap_or(raw.len());
-  let main = val[..main_end].trim();
+  let Some(&first_semi) = split_li.first() else {
+    return (val.trim(), Vec::new());
+  };
+  let main = val[..first_semi].trim();
 
   let mut param_li = Vec::with_capacity(split_li.len());
-  for (i, &semi) in split_li.iter().enumerate() {
-    let seg_end = split_li.get(i + 1).copied().unwrap_or(raw.len());
+  split_li.push(raw.len());
+  for win in split_li.windows(2) {
+    let semi = win[0];
+    let seg_end = win[1];
     let seg = val[semi + 1..seg_end].trim();
     let Some(eq) = memchr(b'=', seg.as_bytes()) else {
       continue;
@@ -420,7 +566,10 @@ impl SnippetCollector {
 
   pub(crate) fn into_string(mut self) -> String {
     self.flush_utf8_tail();
-    String::from_utf8(self.buf).unwrap_or_default()
+    match String::from_utf8(self.buf) {
+      Ok(s) => s,
+      Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
+    }
   }
 
   fn push_decoded_byte(&mut self, b: u8) {
