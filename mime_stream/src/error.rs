@@ -10,6 +10,9 @@ pub enum Error {
   #[error("header line length exceeds limit of {limit} byte")]
   HeaderLineTooLong { limit: usize },
 
+  #[error("form text fields total size exceeds limit of {limit} byte")]
+  FormTextTooLarge { limit: usize },
+
   #[error("multipart nesting depth exceeds limit of {limit}")]
   MaxNestDepth { limit: usize },
 

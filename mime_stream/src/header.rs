@@ -26,6 +26,7 @@ impl Default for ContentType {
 #[derive(Default)]
 pub(crate) struct ContentDisposition {
   pub(crate) kind: Option<String>,
+  pub(crate) field_name: Option<String>,
   pub(crate) file_name: Option<String>,
 }
 
@@ -74,11 +75,14 @@ pub(crate) fn parse_content_disposition(val: &str) -> ContentDisposition {
     Some(main.to_ascii_lowercase())
   };
 
+  let mut field_name = None;
   let mut file_name = None;
   let mut file_name_ext = None;
 
   for (k, v, is_ext) in param_li {
-    if k.eq_ignore_ascii_case("filename") {
+    if k.eq_ignore_ascii_case("name") {
+      field_name = Some(decode_rfc2047(&v));
+    } else if k.eq_ignore_ascii_case("filename") {
       if is_ext {
         file_name_ext = decode_rfc2231_value(&v);
       } else {
@@ -89,6 +93,7 @@ pub(crate) fn parse_content_disposition(val: &str) -> ContentDisposition {
 
   ContentDisposition {
     kind,
+    field_name,
     file_name: file_name_ext.or(file_name),
   }
 }
