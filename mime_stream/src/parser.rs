@@ -58,6 +58,8 @@ pub struct ParsedMail {
   pub date: Option<String>,
   pub message_id: Option<String>,
   pub in_reply_to: Option<String>,
+  /// Top-level `References` chain with folded continuation lines expanded.
+  pub references: Option<String>,
   pub auto_submitted: Option<String>,
   pub received_cnt: usize,
   pub snippet: String,
@@ -364,6 +366,9 @@ impl MimeParser {
         return Ok(());
       } else if name.eq_ignore_ascii_case(b"In-Reply-To") {
         self.mail.in_reply_to = Some(val.into_owned());
+        return Ok(());
+      } else if name.eq_ignore_ascii_case(b"References") {
+        self.mail.references = Some(val.into_owned());
         return Ok(());
       } else if name.eq_ignore_ascii_case(b"Auto-Submitted") {
         self.mail.auto_submitted = Some(val.into_owned());

@@ -79,7 +79,7 @@ fn main() -> Result<()> {
 
 - `ParserCfg`: Streaming parser limit configuration, including `max_header_line_byte`, `max_header_total_byte`, `max_nest_depth`, and `max_snippet_byte`
 - `MimeParser`: Streaming parsing state machine, providing `new`, `feed`, and `finish`
-- `ParsedMail`: Parsing result, including `from`, `to_li`, `cc_li`, `subject`, `date`, `message_id`, `in_reply_to`, `auto_submitted`, `received_cnt`, `snippet`, and `attachment_li`
+- `ParsedMail`: Parsing result, including `from`, `to_li`, `cc_li`, `subject`, `date`, `message_id`, `in_reply_to`, `references`, `auto_submitted`, `received_cnt`, `snippet`, and `attachment_li`
 - `AttachmentMeta`: Attachment metadata, including `part_idx`, `file_name`, `content_type`, `disposition`, `offset`, and `len`
 - `decode_rfc2047`: Zero-regex RFC 2047 encoded-word decoding, supporting safe conversion for UTF-8, ASCII, and ISO-8859-1
 - `MailBuilder`: RFC 5322 message builder, supporting `from`, `to`, `cc`, `subject`, `date`, `message_id`, `reply_to`, `references`, `received`, `header`, `body_text`, and `finish`

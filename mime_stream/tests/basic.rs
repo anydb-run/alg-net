@@ -397,3 +397,39 @@ fn dot_unstuffer_rejects_smtp_smuggling_sequences_across_chunk_boundaries() -> V
 
   OK
 }
+
+#[test]
+fn folded_references_header_expands_like_folded_in_reply_to() -> Void {
+  let raw = b"From: a@example.com\r\n\
+Message-ID: <m3@example.com>\r\n\
+In-Reply-To: <m0@example.com>\r\n\
+\t<m1@example.com>\r\n\
+References: <root@example.com>\r\n\
+\t<mid@example.com>\r\n\
+\x20<leaf@example.com>\r\n\
+\r\n\
+body\r\n";
+
+  let cfg = ParserCfg::default();
+  let whole = parse_chunked(raw, cfg, raw.len())?;
+  // Folded continuation lines collapse to one single-space separated chain, same as In-Reply-To.
+  assert_eq!(
+    whole.in_reply_to.as_deref(),
+    Some("<m0@example.com> <m1@example.com>")
+  );
+  assert_eq!(
+    whole.references.as_deref(),
+    Some("<root@example.com> <mid@example.com> <leaf@example.com>")
+  );
+
+  // Streaming across every chunk boundary yields the identical expanded header value.
+  for size in [1usize, 2, 3, 5, 11] {
+    let chunked = parse_chunked(raw, cfg, size)?;
+    assert_eq!(chunked, whole, "mismatch at chunk size {size}");
+  }
+
+  // Absent References stays None instead of collapsing into an empty string.
+  let no_refs = parse_chunked(b"From: a@example.com\r\n\r\nbody", cfg, 3)?;
+  assert_eq!(no_refs.references, None);
+  OK
+}
