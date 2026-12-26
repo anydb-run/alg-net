@@ -8,28 +8,49 @@ use crc32c_simd::crc32c;
 use crc32fast::hash as crc32_hash;
 use pg_bytea::encode_hex;
 
-fn known_sha1_digest(data: &[u8]) -> Option<[u8; 20]> {
-  match data {
-    // FIPS 180-4 Appendix A.1 ("abc")
-    b"abc" => Some([
-      0xa9, 0x99, 0x3e, 0x36, 0x47, 0x06, 0x81, 0x6a, 0xba, 0x3e, 0x25, 0x71, 0x78, 0x50, 0xc2,
-      0x6c, 0x9c, 0xd0, 0xd8, 0x9d,
-    ]),
-    // Independent SHA-1 digest of "hello aws-chunked streaming trailers!"
-    b"hello aws-chunked streaming trailers!" => Some([
-      0x78, 0x3a, 0x42, 0x6c, 0xbd, 0xdc, 0x70, 0xaa, 0x74, 0x10, 0x14, 0x9e, 0x13, 0x43, 0xf2,
-      0x04, 0x3e, 0x56, 0xf5, 0xbd,
-    ]),
-    _ => None,
-  }
+/// FIPS 180-4 Appendix A.1 SHA-1 digest of `b"abc"`.
+const SHA1_ABC: [u8; 20] = [
+  0xa9, 0x99, 0x3e, 0x36, 0x47, 0x06, 0x81, 0x6a, 0xba, 0x3e, 0x25, 0x71, 0x78, 0x50, 0xc2, 0x6c,
+  0x9c, 0xd0, 0xd8, 0x9d,
+];
+
+/// FIPS 180-4 Appendix A.2 two-block message.
+const SHA1_TWO_BLOCK_MSG: &[u8] = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+
+/// FIPS 180-4 Appendix A.2 SHA-1 digest of [`SHA1_TWO_BLOCK_MSG`].
+const SHA1_TWO_BLOCK: [u8; 20] = [
+  0x84, 0x98, 0x3e, 0x44, 0x1c, 0x3b, 0xd2, 0x6e, 0xba, 0xae, 0x4a, 0xa1, 0xf9, 0x51, 0x29, 0xe5,
+  0xe5, 0x46, 0x70, 0xf1,
+];
+
+/// Base64 FIPS 180-4 Appendix A.3 SHA-1 digest of one million `b'a'` bytes.
+const SHA1_MILLION_A_B64: &str = "NKqXPNTE2qT2Husr260nMWU0AW8=";
+
+/// Base64 FIPS 180-4 Appendix A.1 SHA-1 digest of `b"abc"`.
+const SHA1_ABC_B64: &str = "qZk+NkcGgWq6PiVxeFDCbJzQ2J0=";
+
+/// Tampering switches applied when building a signed-trailer wire stream.
+#[derive(Clone, Copy)]
+struct Tamper {
+  trailer_sig: bool,
+  checksum: bool,
+  omit_trailer_sig: bool,
 }
 
+impl Tamper {
+  const NONE: Self = Self {
+    trailer_sig: false,
+    checksum: false,
+    omit_trailer_sig: false,
+  };
+}
+
+/// Builds a signed-trailer wire stream; `sha1_digest` is only used for `ChecksumAlg::Sha1`.
 fn build_signed_trailer_stream(
   chunks: &[&[u8]],
   trailer_hdrs: &[ChecksumAlg],
-  corrupt_trailer_sig: bool,
-  corrupt_checksum: bool,
-  omit_trailer_sig: bool,
+  sha1_digest: [u8; 20],
+  tamper: Tamper,
 ) -> (ChunkedConfig, Vec<u8>) {
   let sk = b"chunked-test-secret";
   let date = "20261225";
@@ -60,16 +81,13 @@ fn build_signed_trailer_stream(
 
   let mut trailer_items: Vec<(String, String)> = Vec::new();
   for alg in trailer_hdrs {
-    let raw_digest: Vec<u8> = if corrupt_checksum {
+    let raw_digest: Vec<u8> = if tamper.checksum {
       vec![0_u8; alg.digest_len()]
     } else {
       match alg {
         ChecksumAlg::Crc32 => crc32_hash(&full_body).to_be_bytes().to_vec(),
         ChecksumAlg::Crc32c => crc32c(&full_body).to_be_bytes().to_vec(),
-        ChecksumAlg::Sha1 => match known_sha1_digest(&full_body) {
-          Some(d) => d.to_vec(),
-          None => panic!("missing FIPS 180-4 test vector for payload"),
-        },
+        ChecksumAlg::Sha1 => sha1_digest.to_vec(),
         ChecksumAlg::Sha256 => sha256(&full_body).to_vec(),
       }
     };
@@ -87,10 +105,10 @@ fn build_signed_trailer_stream(
     sha256_hex(canon.as_bytes())
   );
   let mut tr_sig = encode_hex(&hmac_sha256(&k_signing, tr_sts.as_bytes()));
-  if corrupt_trailer_sig {
+  if tamper.trailer_sig {
     tr_sig = "0".repeat(64);
   }
-  if !omit_trailer_sig {
+  if !tamper.omit_trailer_sig {
     wire.extend_from_slice(format!("x-amz-trailer-signature:{tr_sig}\r\n").as_bytes());
   }
   wire.extend_from_slice(b"\r\n");
@@ -107,13 +125,8 @@ fn build_signed_trailer_stream(
 #[test]
 fn signed_trailer_multi_checksum_byte_fragmentation() -> Void {
   let chunks: [&[u8]; 3] = [b"hello ", b"aws-chunked ", b"streaming trailers!"];
-  let algs = [
-    ChecksumAlg::Crc32c,
-    ChecksumAlg::Sha256,
-    ChecksumAlg::Crc32,
-    ChecksumAlg::Sha1,
-  ];
-  let (cfg, wire) = build_signed_trailer_stream(&chunks, &algs, false, false, false);
+  let algs = [ChecksumAlg::Crc32c, ChecksumAlg::Sha256, ChecksumAlg::Crc32];
+  let (cfg, wire) = build_signed_trailer_stream(&chunks, &algs, SHA1_ABC, Tamper::NONE);
 
   let mut decoder = ChunkedDecoder::new(cfg)?;
   let mut decoded = Vec::new();
@@ -127,9 +140,10 @@ fn signed_trailer_multi_checksum_byte_fragmentation() -> Void {
   assert!(done);
   assert_eq!(decoded, b"hello aws-chunked streaming trailers!");
   let trailers = decoder.finish()?;
-  assert_eq!(trailers.checksum_li.len(), 4);
+  assert_eq!(trailers.checksum_li.len(), 3);
   assert!(trailers.get("x-amz-checksum-crc32c").is_some());
   assert!(trailers.get("x-amz-checksum-sha256").is_some());
+  assert!(trailers.get("x-amz-checksum-crc32").is_some());
   OK
 }
 
@@ -139,7 +153,15 @@ fn signed_trailer_rejects_bad_digest_sig_and_trailing_bytes() -> Void {
   let algs = [ChecksumAlg::Crc32c];
 
   // Tampered checksum digest.
-  let (cfg_bad_ck, wire_bad_ck) = build_signed_trailer_stream(&chunks, &algs, false, true, false);
+  let (cfg_bad_ck, wire_bad_ck) = build_signed_trailer_stream(
+    &chunks,
+    &algs,
+    SHA1_ABC,
+    Tamper {
+      checksum: true,
+      ..Tamper::NONE
+    },
+  );
   let mut d1 = ChunkedDecoder::new(cfg_bad_ck)?;
   assert!(matches!(
     d1.push(&wire_bad_ck),
@@ -147,7 +169,15 @@ fn signed_trailer_rejects_bad_digest_sig_and_trailing_bytes() -> Void {
   ));
 
   // Tampered trailer signature.
-  let (cfg_bad_sig, wire_bad_sig) = build_signed_trailer_stream(&chunks, &algs, true, false, false);
+  let (cfg_bad_sig, wire_bad_sig) = build_signed_trailer_stream(
+    &chunks,
+    &algs,
+    SHA1_ABC,
+    Tamper {
+      trailer_sig: true,
+      ..Tamper::NONE
+    },
+  );
   let mut d2 = ChunkedDecoder::new(cfg_bad_sig)?;
   assert!(matches!(
     d2.push(&wire_bad_sig),
@@ -155,7 +185,15 @@ fn signed_trailer_rejects_bad_digest_sig_and_trailing_bytes() -> Void {
   ));
 
   // Missing trailer signature.
-  let (cfg_no_sig, wire_no_sig) = build_signed_trailer_stream(&chunks, &algs, false, false, true);
+  let (cfg_no_sig, wire_no_sig) = build_signed_trailer_stream(
+    &chunks,
+    &algs,
+    SHA1_ABC,
+    Tamper {
+      omit_trailer_sig: true,
+      ..Tamper::NONE
+    },
+  );
   let mut d3 = ChunkedDecoder::new(cfg_no_sig)?;
   assert!(matches!(
     d3.push(&wire_no_sig),
@@ -163,7 +201,8 @@ fn signed_trailer_rejects_bad_digest_sig_and_trailing_bytes() -> Void {
   ));
 
   // Trailing bytes after terminator.
-  let (cfg_ok, mut wire_extra) = build_signed_trailer_stream(&chunks, &algs, false, false, false);
+  let (cfg_ok, mut wire_extra) =
+    build_signed_trailer_stream(&chunks, &algs, SHA1_ABC, Tamper::NONE);
   wire_extra.extend_from_slice(b"junk");
   let mut d4 = ChunkedDecoder::new(cfg_ok)?;
   assert!(matches!(
@@ -261,7 +300,7 @@ fn ar91_02_ar91_03_duplicate_chunk_sig_ows_trailer_redact_and_linear_scan() -> V
   // 3. Trailer OWS collapsing in signed trailer matches canonicalized signature.
   let chunks: [&[u8]; 1] = [b"ows-trailer-body"];
   let (cfg_st, wire_st) =
-    build_signed_trailer_stream(&chunks, &[ChecksumAlg::Crc32c], false, false, false);
+    build_signed_trailer_stream(&chunks, &[ChecksumAlg::Crc32c], SHA1_ABC, Tamper::NONE);
   let wire_str = String::from_utf8(wire_st)?;
   let wire_ows = wire_str.replace("x-amz-checksum-crc32c:", "x-amz-checksum-crc32c:  \t ");
   let mut dec_ows = ChunkedDecoder::new(cfg_st)?;
@@ -294,16 +333,83 @@ fn ar91_02_ar91_03_duplicate_chunk_sig_ows_trailer_redact_and_linear_scan() -> V
   let vt = dec_lin.finish()?;
   assert_eq!(vt.get("x-amz-checksum-crc32c"), Some(b64.as_str()));
 
-  // 5. Cross-check SHA-1 trailer against official FIPS 180-4 "abc" vector.
-  let mut dec_sha1 = ChunkedDecoder::new(ChunkedConfig::unsigned_trailer("x-amz-checksum-sha1"))?;
-  let fips_wire = b"3\r\nabc\r\n0\r\nx-amz-checksum-sha1:qZk+NkcGgWq6PiVxeFDCbJzQ2J0=\r\n\r\n";
-  let fips_step = dec_sha1.push(fips_wire)?;
-  assert!(fips_step.done);
-  assert_eq!(fips_step.plain, b"abc");
-  let fips_tr = dec_sha1.finish()?;
+  OK
+}
+
+/// Cross-checks the `x-amz-checksum-sha1` trailer against official FIPS 180-4 vectors instead of a
+/// locally computed SHA-1, so a shared padding or round-constant bug cannot self-certify.
+#[test]
+fn sha1_trailer_matches_fips_180_4_vectors() -> Void {
+  // 1. FIPS 180-4 Appendix A.1: "abc" with its published base64 digest.
+  let mut dec_abc = ChunkedDecoder::new(ChunkedConfig::unsigned_trailer("x-amz-checksum-sha1"))?;
+  let abc_wire = format!("3\r\nabc\r\n0\r\nx-amz-checksum-sha1:{SHA1_ABC_B64}\r\n\r\n");
+  let abc_step = dec_abc.push(abc_wire.as_bytes())?;
+  assert!(abc_step.done);
+  assert_eq!(abc_step.plain, b"abc");
   assert_eq!(
-    fips_tr.get("x-amz-checksum-sha1"),
-    Some("qZk+NkcGgWq6PiVxeFDCbJzQ2J0=")
+    dec_abc.finish()?.get("x-amz-checksum-sha1"),
+    Some(SHA1_ABC_B64)
   );
+
+  // 2. FIPS 180-4 Appendix A.2: 56-byte message, which forces a two-block padding path.
+  let mut dec_two = ChunkedDecoder::new(ChunkedConfig::unsigned_trailer("x-amz-checksum-sha1"))?;
+  let two_b64 = STANDARD.encode(SHA1_TWO_BLOCK);
+  let mut two_wire = format!("{:x}\r\n", SHA1_TWO_BLOCK_MSG.len()).into_bytes();
+  two_wire.extend_from_slice(SHA1_TWO_BLOCK_MSG);
+  two_wire.extend_from_slice(format!("\r\n0\r\nx-amz-checksum-sha1:{two_b64}\r\n\r\n").as_bytes());
+  let two_step = dec_two.push(&two_wire)?;
+  assert!(two_step.done);
+  assert_eq!(two_step.plain, SHA1_TWO_BLOCK_MSG);
+  assert_eq!(
+    dec_two.finish()?.get("x-amz-checksum-sha1"),
+    Some(two_b64.as_str())
+  );
+
+  // 3. FIPS 180-4 Appendix A.3: one million 'a' bytes streamed in 100,000-byte chunks.
+  let million_a = "a".repeat(1_000_000);
+  let mut million_wire = Vec::new();
+  for chunk in million_a.as_bytes().chunks(100_000) {
+    million_wire.extend_from_slice(format!("{:x}\r\n", chunk.len()).as_bytes());
+    million_wire.extend_from_slice(chunk);
+    million_wire.extend_from_slice(b"\r\n");
+  }
+  million_wire
+    .extend_from_slice(format!("0\r\nx-amz-checksum-sha1:{SHA1_MILLION_A_B64}\r\n\r\n").as_bytes());
+  let mut dec_million =
+    ChunkedDecoder::new(ChunkedConfig::unsigned_trailer("x-amz-checksum-sha1"))?;
+  let mut decoded = Vec::new();
+  let mut done = false;
+  for part in million_wire.chunks(7_919) {
+    let step = dec_million.push(part)?;
+    decoded.extend_from_slice(&step.plain);
+    done = step.done;
+  }
+  assert!(done);
+  assert_eq!(decoded, million_a.as_bytes());
+  assert_eq!(
+    dec_million.finish()?.get("x-amz-checksum-sha1"),
+    Some(SHA1_MILLION_A_B64)
+  );
+
+  // 4. Signed-trailer SHA-1 path over the official "abc" digest.
+  let signed_chunks: [&[u8]; 1] = [b"abc"];
+  let (cfg, wire) =
+    build_signed_trailer_stream(&signed_chunks, &[ChecksumAlg::Sha1], SHA1_ABC, Tamper::NONE);
+  let mut dec_signed = ChunkedDecoder::new(cfg)?;
+  let signed_step = dec_signed.push(&wire)?;
+  assert!(signed_step.done);
+  assert_eq!(signed_step.plain, b"abc");
+  assert_eq!(
+    dec_signed.finish()?.get("x-amz-checksum-sha1"),
+    Some(SHA1_ABC_B64)
+  );
+
+  // 5. A mismatched SHA-1 digest must be rejected.
+  let mut dec_bad = ChunkedDecoder::new(ChunkedConfig::unsigned_trailer("x-amz-checksum-sha1"))?;
+  let bad_wire = format!("3\r\nabc\r\n0\r\nx-amz-checksum-sha1:{two_b64}\r\n\r\n");
+  assert!(matches!(
+    dec_bad.push(bad_wire.as_bytes()),
+    Err(Error::TrailerDigestMismatch(_))
+  ));
   OK
 }

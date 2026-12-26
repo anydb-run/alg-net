@@ -6,7 +6,6 @@ mod chunked;
 mod crypto;
 mod date;
 mod error;
-mod sha1;
 mod sign;
 mod sigv4;
 mod uri;

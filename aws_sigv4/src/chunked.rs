@@ -3,6 +3,7 @@ use core::{fmt, mem::replace, str::from_utf8};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use crc32c_simd::Crc32cHasher;
 use crc32fast::Hasher as Crc32Hasher;
+use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -11,7 +12,6 @@ use crate::{
     EMPTY_SHA256_HEX, ct_eq, encode_hex_32, hmac_sha256_parts, parse_sha256_hex, sha256_hex,
     wipe_bytes,
   },
-  sha1::Sha1,
   uri::collapse_ows,
 };
 
