@@ -88,6 +88,36 @@ pub(super) fn validate_boundary(boundary: &str) -> Result<()> {
   Ok(())
 }
 
+fn record_unique_param<'a>(
+  seen: &mut Vec<(&'a str, bool)>,
+  key: &'a str,
+  is_ext: bool,
+) -> Result<()> {
+  if seen
+    .iter()
+    .any(|&(k, ext)| ext == is_ext && k.eq_ignore_ascii_case(key))
+  {
+    return Err(Error::MalformedHeader("duplicate header parameter"));
+  }
+  seen.push((key, is_ext));
+  Ok(())
+}
+
+fn validate_plain_param_val(
+  val: &str,
+  quoted: bool,
+  unquoted_err: &'static str,
+  ctl_err: &'static str,
+) -> Result<()> {
+  if !quoted && !val.bytes().all(is_http_tchar) {
+    return Err(Error::MalformedHeader(unquoted_err));
+  }
+  if has_ascii_ctl(val.as_bytes()) {
+    return Err(Error::MalformedHeader(ctl_err));
+  }
+  Ok(())
+}
+
 /// Extracts and strictly validates the boundary from `Content-Type: multipart/form-data`.
 pub(super) fn parse_http_content_type_boundary(val: &str) -> Result<String> {
   let (main, param_li) = split_strict_http_params(val)
@@ -100,16 +130,12 @@ pub(super) fn parse_http_content_type_boundary(val: &str) -> Result<String> {
   let mut seen_keys: Vec<(&str, bool)> = Vec::with_capacity(param_li.len());
 
   for param in param_li {
-    if seen_keys
-      .iter()
-      .any(|&(k, ext)| ext == param.is_ext && k.eq_ignore_ascii_case(param.key))
-    {
+    if record_unique_param(&mut seen_keys, param.key, param.is_ext).is_err() {
       if param.key.eq_ignore_ascii_case("boundary") {
         return Err(Error::MalformedMime("duplicate multipart boundary"));
       }
       return Err(Error::MalformedMime("duplicate Content-Type parameter"));
     }
-    seen_keys.push((param.key, param.is_ext));
 
     if param.key.eq_ignore_ascii_case("boundary") {
       if param.is_ext {
@@ -138,15 +164,7 @@ pub(super) fn parse_http_form_disposition(val: &str) -> Result<FormDisposition> 
   let mut seen_keys: Vec<(&str, bool)> = Vec::with_capacity(param_li.len());
 
   for param in param_li {
-    if seen_keys
-      .iter()
-      .any(|&(k, ext)| ext == param.is_ext && k.eq_ignore_ascii_case(param.key))
-    {
-      return Err(Error::MalformedHeader(
-        "duplicate Content-Disposition parameter",
-      ));
-    }
-    seen_keys.push((param.key, param.is_ext));
+    record_unique_param(&mut seen_keys, param.key, param.is_ext)?;
 
     if param.key.eq_ignore_ascii_case("name") {
       if param.is_ext {
@@ -154,20 +172,23 @@ pub(super) fn parse_http_form_disposition(val: &str) -> Result<FormDisposition> 
           "extended form-data name parameter is not allowed",
         ));
       }
-      if !param.quoted && !param.val.bytes().all(is_http_tchar) {
-        return Err(Error::MalformedHeader("invalid unquoted form-data name"));
-      }
       if param.val.is_empty() {
         return Err(Error::MalformedHeader("missing form-data field name"));
       }
-      if has_ascii_ctl(param.val.as_bytes()) {
-        return Err(Error::MalformedHeader(
-          "control character in form-data field name",
-        ));
-      }
+      validate_plain_param_val(
+        &param.val,
+        param.quoted,
+        "invalid unquoted form-data name",
+        "control character in form-data field name",
+      )?;
       field_name = Some(param.val);
     } else if param.key.eq_ignore_ascii_case("filename") {
       if param.is_ext {
+        if param.quoted {
+          return Err(Error::MalformedHeader(
+            "extended form-data filename* must not be quoted",
+          ));
+        }
         let decoded = decode_rfc5987_strict(&param.val)?;
         if has_ascii_ctl(decoded.as_bytes()) {
           return Err(Error::MalformedHeader(
@@ -176,16 +197,12 @@ pub(super) fn parse_http_form_disposition(val: &str) -> Result<FormDisposition> 
         }
         file_name_ext = Some(decoded);
       } else {
-        if !param.quoted && !param.val.bytes().all(is_http_tchar) {
-          return Err(Error::MalformedHeader(
-            "invalid unquoted form-data filename",
-          ));
-        }
-        if has_ascii_ctl(param.val.as_bytes()) {
-          return Err(Error::MalformedHeader(
-            "control character in form-data filename",
-          ));
-        }
+        validate_plain_param_val(
+          &param.val,
+          param.quoted,
+          "invalid unquoted form-data filename",
+          "control character in form-data filename",
+        )?;
         file_name = Some(param.val);
       }
     }
@@ -198,6 +215,51 @@ pub(super) fn parse_http_form_disposition(val: &str) -> Result<FormDisposition> 
     name,
     file_name: file_name_ext.or(file_name),
   })
+}
+
+fn next_param_tail(after_val: &str) -> Result<&str> {
+  let rest = trim_start_http_ows(after_val);
+  if rest.is_empty() {
+    return Ok("");
+  }
+  let Some(next) = rest.strip_prefix(';') else {
+    return Err(Error::MalformedHeader(
+      "unexpected characters after header parameter",
+    ));
+  };
+  if trim_start_http_ows(next).is_empty() {
+    return Err(Error::MalformedHeader("empty trailing header parameter"));
+  }
+  Ok(next)
+}
+
+fn parse_quoted_param_val(quoted_body: &str) -> Result<(String, &str)> {
+  let mut out = String::new();
+  let mut escape = false;
+  let mut closed_at: Option<usize> = None;
+  for (idx, ch) in quoted_body.char_indices() {
+    if escape {
+      escape = false;
+      out.push(ch);
+    } else if ch == '\\' {
+      escape = true;
+    } else if ch == '"' {
+      closed_at = Some(idx);
+      break;
+    } else {
+      out.push(ch);
+    }
+  }
+  if escape {
+    return Err(Error::MalformedHeader(
+      "unterminated escape in quoted parameter",
+    ));
+  }
+  let Some(end_rel) = closed_at else {
+    return Err(Error::MalformedHeader("unterminated quoted parameter"));
+  };
+  let next = next_param_tail(&quoted_body[end_rel + 1..])?;
+  Ok((out, next))
 }
 
 fn split_strict_http_params(val: &str) -> Result<(&str, Vec<StrictParam<'_>>)> {
@@ -233,64 +295,16 @@ fn split_strict_http_params(val: &str) -> Result<(&str, Vec<StrictParam<'_>>)> {
     }
 
     let after_eq = trim_start_http_ows(&rest[eq + 1..]);
-    if let Some(quoted_body) = after_eq.strip_prefix('"') {
-      let mut out = String::new();
-      let mut escape = false;
-      let mut closed_at: Option<usize> = None;
-      for (idx, ch) in quoted_body.char_indices() {
-        if escape {
-          escape = false;
-          out.push(ch);
-        } else if ch == '\\' {
-          escape = true;
-        } else if ch == '"' {
-          closed_at = Some(idx);
-          break;
-        } else {
-          out.push(ch);
-        }
-      }
-      if escape {
-        return Err(Error::MalformedHeader(
-          "unterminated escape in quoted parameter",
-        ));
-      }
-      let Some(end_rel) = closed_at else {
-        return Err(Error::MalformedHeader("unterminated quoted parameter"));
-      };
-      let after_quote = trim_start_http_ows(&quoted_body[end_rel + 1..]);
-      if after_quote.is_empty() {
-        rest = "";
-      } else if let Some(next) = after_quote.strip_prefix(';') {
-        if trim_start_http_ows(next).is_empty() {
-          return Err(Error::MalformedHeader("empty trailing header parameter"));
-        }
-        rest = next;
-      } else {
-        return Err(Error::MalformedHeader(
-          "unexpected characters after quoted parameter",
-        ));
-      }
-      param_li.push(StrictParam {
-        key,
-        val: out,
-        is_ext,
-        quoted: true,
-      });
+    let (parsed_val, quoted, next_rest) = if let Some(quoted_body) = after_eq.strip_prefix('"') {
+      let (out, next) = parse_quoted_param_val(quoted_body)?;
+      (out, true, next)
     } else {
-      let raw_val = match memchr(b';', after_eq.as_bytes()) {
-        Some(semi) => {
-          let next = &after_eq[semi + 1..];
-          if trim_start_http_ows(next).is_empty() {
-            return Err(Error::MalformedHeader("empty trailing header parameter"));
-          }
-          rest = next;
-          trim_http_ows(&after_eq[..semi])
-        }
-        None => {
-          rest = "";
-          trim_http_ows(after_eq)
-        }
+      let (raw_val, next) = match memchr(b';', after_eq.as_bytes()) {
+        Some(semi) => (
+          trim_http_ows(&after_eq[..semi]),
+          next_param_tail(&after_eq[semi..])?,
+        ),
+        None => (trim_http_ows(after_eq), ""),
       };
       if raw_val.is_empty()
         || !raw_val
@@ -301,13 +315,15 @@ fn split_strict_http_params(val: &str) -> Result<(&str, Vec<StrictParam<'_>>)> {
           "invalid unquoted header parameter value",
         ));
       }
-      param_li.push(StrictParam {
-        key,
-        val: raw_val.to_owned(),
-        is_ext,
-        quoted: false,
-      });
-    }
+      (raw_val.to_owned(), false, next)
+    };
+    rest = next_rest;
+    param_li.push(StrictParam {
+      key,
+      val: parsed_val,
+      is_ext,
+      quoted,
+    });
   }
 
   Ok((main, param_li))

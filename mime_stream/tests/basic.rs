@@ -433,3 +433,43 @@ body\r\n";
   assert_eq!(no_refs.references, None);
   OK
 }
+
+#[test]
+fn ex2_06_references_mixed_wsp_folding_and_size_limits() -> Void {
+  // Mixed space/tab folding and case-insensitive header matching match `In-Reply-To`.
+  let mixed = b"references:  \t <r1@ex>\r\n \t \t <r2@ex>\r\n\t \r\n\t<r3@ex>\r\n\r\nbody";
+  let parsed = parse_chunked(mixed, ParserCfg::default(), 4)?;
+  assert_eq!(
+    parsed.references.as_deref(),
+    Some("<r1@ex> <r2@ex> <r3@ex>")
+  );
+
+  // Oversized single References line hits `max_header_line_byte`.
+  let too_long_line = format!("References: <{}>\r\n\r\nbody", "x".repeat(90));
+  let cfg_line = ParserCfg {
+    max_header_line_byte: 48,
+    ..ParserCfg::default()
+  };
+  assert_eq!(
+    parse_chunked(too_long_line.as_bytes(), cfg_line, 5),
+    Err(Error::HeaderLineTooLong { limit: 48 })
+  );
+
+  // Folded References across short lines still bounds total header bytes.
+  let mut folded_over_total = Vec::new();
+  folded_over_total.extend_from_slice(b"References: <r0@example.com>\r\n");
+  for i in 1..=6 {
+    folded_over_total.extend_from_slice(format!("\t<r{i}@example.com>\r\n").as_bytes());
+  }
+  folded_over_total.extend_from_slice(b"\r\nbody");
+  let cfg_total = ParserCfg {
+    max_header_line_byte: 64,
+    max_header_total_byte: 96,
+    ..ParserCfg::default()
+  };
+  assert_eq!(
+    parse_chunked(&folded_over_total, cfg_total, 7),
+    Err(Error::HeaderTooLarge { limit: 96 })
+  );
+  OK
+}

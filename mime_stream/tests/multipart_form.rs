@@ -516,6 +516,10 @@ fn ur2_03_rejects_smuggling_duplicate_params_and_bare_newlines() -> Void {
       b"--b\r\nContent-Disposition: form-data; name=\"f\"; filename*=UTF-8''a%0Db\r\n\r\nv\r\n--b--\r\n",
     ),
     (
+      "quoted RFC 5987 filename*",
+      b"--b\r\nContent-Disposition: form-data; name=\"f\"; filename*=\"utf-8''a.txt\"\r\n\r\nv\r\n--b--\r\n",
+    ),
+    (
       "raw control byte in name",
       b"--b\r\nContent-Disposition: form-data; name=\"a\tb\"\r\n\r\nv\r\n--b--\r\n",
     ),
@@ -545,6 +549,10 @@ Content-Disposition: form-data; name=\"f2\"; filename=\"\xE6\xB5\x8B\xE8\xAF\x95
 Content-Type: text/plain; charset=utf-8\r\n\
 \r\n\
 ok\r\n\
+--b\r\n\
+Content-Disposition: form-data; name=\"f3\"; filename*=UTF-8''a%20b.txt\r\n\
+\r\n\
+ext\r\n\
 --b--\r\n";
 
   for chunk_size in [1usize, 7, valid_utf8.len()] {
@@ -556,6 +564,8 @@ ok\r\n\
     assert_eq!(sink.files[0].0.file_name, "=?UTF-8?Q?a=0D=0Ab?=");
     assert_eq!(sink.files[1].0.file_name, "测试.txt");
     assert_eq!(sink.files[1].1, b"ok");
+    assert_eq!(sink.files[2].0.file_name, "a b.txt");
+    assert_eq!(sink.files[2].1, b"ext");
   }
   OK
 }
