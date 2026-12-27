@@ -30,6 +30,3 @@ thiserror = "2"
 
 [dev-dependencies]
 aok = "0.1"
-ctor = "1"
-log = "0.4"
-log_init = "0.1"

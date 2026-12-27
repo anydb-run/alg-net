@@ -99,17 +99,6 @@ impl<const N: usize> Scratch<N> {
     }
     compiler_fence(Ordering::SeqCst);
   }
-
-  /// Returns `true` when every word in the scratch buffer is zero.
-  #[doc(hidden)]
-  #[must_use]
-  pub fn is_zeroed(&self) -> bool {
-    self
-      .buf
-      .iter()
-      .flat_map(|block| block.iter())
-      .all(|&word| word == 0)
-  }
 }
 
 impl<const N: usize> Default for Scratch<N> {

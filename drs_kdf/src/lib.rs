@@ -232,9 +232,6 @@ pub fn needs_rehash(encoded: &PwHash, target_ver: u8) -> bool {
   param::resolve(ver).is_none() || ver != target_ver
 }
 
-/// Scalar reference hash used to verify byte-exact parity against the SIMD path.
-#[doc(hidden)]
-pub fn hash_with_scalar_ref(password: &[u8], ver: u8, salt: [u8; SALT_LEN]) -> Result<PwHash> {
-  let param = param::resolve(ver).ok_or(Error::UnknownVer(ver))?;
-  Ok(alloc_and_hash(password, param, salt, false))
-}
+#[cfg(test)]
+#[path = "../tests/support/internal.rs"]
+mod internal;
