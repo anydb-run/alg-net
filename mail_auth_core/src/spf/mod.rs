@@ -2,7 +2,7 @@
 
 mod parse;
 
-use std::net::IpAddr;
+use std::{mem, net::IpAddr};
 
 use parse::{
   Mechanism, Qualifier, SpfRecord, expand_macro, ip_match_addr, ip_match_v4, ip_match_v6,
@@ -173,7 +173,7 @@ impl SpfEval {
 
   /// Supplies the DNS answer corresponding to the latest `SpfStep::NeedDns`.
   pub fn feed_dns(&mut self, answer: SpfDnsAnswer) {
-    let prev = std::mem::replace(&mut self.state, EvalState::Ready);
+    let prev = mem::replace(&mut self.state, EvalState::Ready);
     let EvalState::NeedDns { name, pending, .. } = prev else {
       self.state = prev;
       return;

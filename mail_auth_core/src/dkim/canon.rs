@@ -449,15 +449,18 @@ pub(crate) fn strip_fws(s: &str) -> String {
 
 /// Iterates `;`-delimited `name=val` tags without allocating a `HashSet<String>` or tag strings.
 #[cfg(feature = "verify")]
+use std::result;
+
+#[cfg(feature = "verify")]
 pub(crate) fn for_each_unique_tag<'a, E, F>(
   raw: &'a str,
   trim_ws: fn(&'a str) -> &'a str,
   malformed: fn() -> E,
   duplicate: fn() -> E,
   mut on_tag: F,
-) -> std::result::Result<(), E>
+) -> result::Result<(), E>
 where
-  F: FnMut(&'a str, &'a str) -> std::result::Result<(), E>,
+  F: FnMut(&'a str, &'a str) -> result::Result<(), E>,
 {
   let mut seen_stack: [&'a str; 24] = [""; 24];
   let mut seen_len = 0_usize;

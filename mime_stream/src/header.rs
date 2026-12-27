@@ -600,7 +600,7 @@ impl SnippetCollector {
       }
       let len = usize::from(self.utf8_len);
       let pend = self.utf8_pend;
-      match std::str::from_utf8(&pend[..len]) {
+      match str::from_utf8(&pend[..len]) {
         Ok(s) => {
           for ch in s.chars() {
             self.push_char(ch);
@@ -615,7 +615,7 @@ impl SnippetCollector {
         Err(err) => {
           let valid = err.valid_up_to();
           if valid > 0 {
-            if let Ok(s) = std::str::from_utf8(&pend[..valid]) {
+            if let Ok(s) = str::from_utf8(&pend[..valid]) {
               for ch in s.chars() {
                 self.push_char(ch);
                 if self.full {

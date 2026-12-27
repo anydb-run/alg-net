@@ -363,7 +363,7 @@ pub fn verify_dkim_msg(raw_msg: &[u8], txt: &str) -> Result<()> {
     .iter()
     .find(|h| h.name.eq_ignore_ascii_case(b"dkim-signature"))
     .ok_or(Error::HeaderMissing)?;
-  let sig_str = std::str::from_utf8(sig_line.line).map_err(|_| Error::InvalidDkimTag)?;
+  let sig_str = str::from_utf8(sig_line.line).map_err(|_| Error::InvalidDkimTag)?;
   let sig = DkimSignature::parse(sig_str)?;
   verify_dkim_txt(raw_msg, &sig, txt)
 }
@@ -382,7 +382,7 @@ pub fn verify_dkim_all<'a>(
     if !hdr.name.eq_ignore_ascii_case(b"dkim-signature") {
       continue;
     }
-    let Ok(sig_str) = std::str::from_utf8(hdr.line) else {
+    let Ok(sig_str) = str::from_utf8(hdr.line) else {
       outcomes.push(DkimSigCheck {
         sig: Err(Error::InvalidDkimTag),
         result: Err(Error::InvalidDkimTag),

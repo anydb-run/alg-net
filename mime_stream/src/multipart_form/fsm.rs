@@ -260,14 +260,14 @@ impl MultipartFormParser {
           "duplicate Content-Disposition header",
         ));
       }
-      let val = std::str::from_utf8(raw_val)
+      let val = str::from_utf8(raw_val)
         .map_err(|_| Error::MalformedHeader("invalid utf-8 in Content-Disposition"))?;
       self.cur_disposition = Some(val.to_owned());
     } else if name.eq_ignore_ascii_case(b"Content-Type") {
       if self.cur_content_type.is_some() {
         return Err(Error::MalformedHeader("duplicate Content-Type header"));
       }
-      let val = std::str::from_utf8(raw_val)
+      let val = str::from_utf8(raw_val)
         .map_err(|_| Error::MalformedHeader("invalid utf-8 in Content-Type"))?;
       self.cur_content_type = Some(val.to_owned());
     }

@@ -1,4 +1,7 @@
-use core::sync::atomic::{Ordering, compiler_fence};
+use core::{
+  ptr,
+  sync::atomic::{Ordering, compiler_fence},
+};
 
 /// Number of `u64` words in one 1024-byte memory block.
 pub(crate) const BLOCK_WORD: usize = 128;
@@ -93,7 +96,7 @@ impl<const N: usize> Scratch<N> {
       for word in block {
         // SAFETY: `word` is a valid, aligned, uniquely borrowed `&mut u64`.
         unsafe {
-          core::ptr::write_volatile(word, 0);
+          ptr::write_volatile(word, 0);
         }
       }
     }

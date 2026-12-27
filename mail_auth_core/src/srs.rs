@@ -1,6 +1,8 @@
 //! RFC-style Sender Rewriting Scheme (`SRS0` and `SRS1`) with HMAC-SHA256 tags
 //! and rollover-safe day timestamps.
 
+use std::fmt;
+
 use crate::{
   ascii::strip_prefix_ascii_ci,
   crypto::{ct_eq_ignore_ascii_case, hmac_sha256_slices},
@@ -27,8 +29,8 @@ pub struct SrsCodec {
   prev_secret_li: Vec<Vec<u8>>,
 }
 
-impl std::fmt::Debug for SrsCodec {
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for SrsCodec {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.debug_struct("SrsCodec")
       .field("primary_len", &self.primary_secret.len())
       .field("prev_cnt", &self.prev_secret_li.len())

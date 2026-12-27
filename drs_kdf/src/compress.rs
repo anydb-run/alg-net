@@ -2,7 +2,10 @@
 
 use fearless_simd::{Level, Simd, SimdBase, dispatch, u64x4};
 
-use crate::param::{BLOCK_WORD, Block};
+use crate::{
+  graph::ref_idx,
+  param::{BLOCK_WORD, Block},
+};
 
 const LO_MASK: u64 = 0xFFFF_FFFF;
 const MATRIX_DIM: usize = 8;
@@ -262,7 +265,7 @@ fn run_passes_simd_impl<S: Simd>(
     for idx in start..n_block {
       let prev_idx = if idx == 0 { n_block - 1 } else { idx - 1 };
       let prev_word = buf[prev_idx][0];
-      let j = crate::graph::ref_idx(pass, idx, n_block, prev_word, data_dependent);
+      let j = ref_idx(pass, idx, n_block, prev_word, data_dependent);
       let prev_buf = buf[prev_idx];
       let ref_buf = buf[j];
       fill_block_simd_with_mask(simd, mask_lo, &prev_buf, &ref_buf, &mut buf[idx], xor_old);
@@ -283,7 +286,7 @@ pub(crate) fn run_passes_scalar(
     for idx in start..n_block {
       let prev_idx = if idx == 0 { n_block - 1 } else { idx - 1 };
       let prev_word = buf[prev_idx][0];
-      let j = crate::graph::ref_idx(pass, idx, n_block, prev_word, data_dependent);
+      let j = ref_idx(pass, idx, n_block, prev_word, data_dependent);
       let prev_buf = buf[prev_idx];
       let ref_buf = buf[j];
       fill_block_scalar(&prev_buf, &ref_buf, &mut buf[idx], xor_old);

@@ -1,3 +1,5 @@
+use std::{iter, slice};
+
 use aok::{OK, Void};
 use aws_sigv4::{
   ChecksumAlg, ChunkedConfig, ChunkedDecoder, EMPTY_SHA256_HEX, Error, derive_signing_key,
@@ -133,7 +135,7 @@ fn signed_trailer_multi_checksum_byte_fragmentation() -> Void {
   let mut done = false;
   // Feed 1 byte at a time to exercise every CRLF and header boundary split.
   for byte in &wire {
-    let step = decoder.push(std::slice::from_ref(byte))?;
+    let step = decoder.push(slice::from_ref(byte))?;
     decoded.extend_from_slice(&step.plain);
     done = step.done;
   }
@@ -317,14 +319,14 @@ fn ar91_02_ar91_03_duplicate_chunk_sig_ows_trailer_redact_and_linear_scan() -> V
   huge_wire.extend_from_slice(body);
   huge_wire.extend_from_slice(b"\r\n0\r\nx-amz-checksum-crc32c:");
   // Pad with spaces/tabs up to ~60 KiB to force ~60,000 1-byte trailer pushes without O(N^2) slowdown.
-  huge_wire.extend(std::iter::repeat_n(b' ', 60_000));
+  huge_wire.extend(iter::repeat_n(b' ', 60_000));
   huge_wire.extend_from_slice(b64.as_bytes());
   huge_wire.extend_from_slice(b"\r\n\r\n");
 
   let mut decoded = Vec::new();
   let mut done = false;
   for byte in &huge_wire {
-    let s = dec_lin.push(std::slice::from_ref(byte))?;
+    let s = dec_lin.push(slice::from_ref(byte))?;
     decoded.extend_from_slice(&s.plain);
     done = s.done;
   }

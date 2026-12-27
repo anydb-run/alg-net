@@ -3,6 +3,9 @@
 //! Reuses [`crate::dkim`] canonicalization and RSA-2048 / Ed25519 signature primitives
 //! to emit and verify `ARC-Authentication-Results`, `ARC-Message-Signature`, and `ARC-Seal`.
 
+#[cfg(feature = "verify")]
+use std::array;
+
 #[cfg(any(feature = "send", feature = "verify"))]
 use sha2::{Digest, Sha256};
 
@@ -361,10 +364,9 @@ pub fn verify_arc(
 ) -> Result<ArcChainStatus> {
   let (msg_header_li, body) = split_msg(raw_msg);
   let mut aar_arr: [Option<&[u8]>; ARC_MAX_INSTANCE as usize] = [None; ARC_MAX_INSTANCE as usize];
-  let mut ams_arr: [Option<ParsedAms<'_>>; ARC_MAX_INSTANCE as usize] =
-    std::array::from_fn(|_| None);
+  let mut ams_arr: [Option<ParsedAms<'_>>; ARC_MAX_INSTANCE as usize] = array::from_fn(|_| None);
   let mut seal_arr: [Option<ParsedArcSeal<'_>>; ARC_MAX_INSTANCE as usize] =
-    std::array::from_fn(|_| None);
+    array::from_fn(|_| None);
   let mut max_i = 0u8;
   let mut any_arc = false;
 
@@ -382,7 +384,7 @@ pub fn verify_arc(
       max_i = max_i.max(inst);
     } else if hdr.name.eq_ignore_ascii_case(b"arc-message-signature") {
       any_arc = true;
-      let Ok(line_str) = std::str::from_utf8(hdr.line) else {
+      let Ok(line_str) = str::from_utf8(hdr.line) else {
         return Ok(ArcChainStatus::Fail);
       };
       let Ok(parsed) = parse_ams(line_str) else {
@@ -397,7 +399,7 @@ pub fn verify_arc(
       max_i = max_i.max(inst);
     } else if hdr.name.eq_ignore_ascii_case(b"arc-seal") {
       any_arc = true;
-      let Ok(line_str) = std::str::from_utf8(hdr.line) else {
+      let Ok(line_str) = str::from_utf8(hdr.line) else {
         return Ok(ArcChainStatus::Fail);
       };
       let Ok(parsed) = parse_arc_seal(line_str) else {
@@ -570,7 +572,7 @@ fn parse_arc_instance_val(val: &str) -> Option<u8> {
 
 #[cfg(any(feature = "send", feature = "verify"))]
 fn parse_arc_instance_bytes(line: &[u8]) -> Option<u8> {
-  let s = std::str::from_utf8(line).ok()?;
+  let s = str::from_utf8(line).ok()?;
   let (_, val) = s.split_once(':')?;
   let mut found: Option<u8> = None;
   for part in val.split(';') {

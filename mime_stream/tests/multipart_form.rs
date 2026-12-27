@@ -1,5 +1,5 @@
 use core::fmt;
-use std::error::Error as StdError;
+use std::{error::Error as StdError, iter};
 
 use aok::{OK, Void};
 use mime_stream::{
@@ -227,9 +227,9 @@ fn text_budget_header_limits_and_malformed_streams_reject() -> Void {
   // 1. Exact 64 KiB across two text fields (names + values) succeeds; +1 byte rejects immediately.
   let mut ok_64k = Vec::new();
   ok_64k.extend_from_slice(b"--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n");
-  ok_64k.extend(std::iter::repeat_n(b'a', 32 * 1024 - 1));
+  ok_64k.extend(iter::repeat_n(b'a', 32 * 1024 - 1));
   ok_64k.extend_from_slice(b"\r\n--b\r\nContent-Disposition: form-data; name=\"c\"\r\n\r\n");
-  ok_64k.extend(std::iter::repeat_n(b'c', 32 * 1024 - 1));
+  ok_64k.extend(iter::repeat_n(b'c', 32 * 1024 - 1));
   ok_64k.extend_from_slice(b"\r\n--b--\r\n");
 
   let sink_ok = parse_with_chunks(boundary, &ok_64k, MultipartFormCfg::default(), 7)?;

@@ -1,4 +1,8 @@
-use core::{fmt, mem::replace, str::from_utf8};
+use core::{
+  fmt,
+  mem::{replace, take},
+  str::from_utf8,
+};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use crc32c_simd::Crc32cHasher;
@@ -337,7 +341,7 @@ impl ChunkedDecoder {
             if !self.buf.is_empty() && self.buf.last() == Some(&b'\r') && cur[0] == b'\n' {
               self.buf.pop();
               cur = &cur[1..];
-              let owned = core::mem::take(&mut self.buf);
+              let owned = take(&mut self.buf);
               Some(owned)
             } else if let Some(pos) = cur.windows(2).position(|w| w == b"\r\n") {
               if self.buf.len() + pos > CHUNK_HDR_MAX_BYTES {
@@ -351,7 +355,7 @@ impl ChunkedDecoder {
               }
               self.buf.extend_from_slice(&cur[..pos]);
               cur = &cur[pos + 2..];
-              let owned = core::mem::take(&mut self.buf);
+              let owned = take(&mut self.buf);
               Some(owned)
             } else {
               if self.buf.len() + cur.len() > CHUNK_HDR_MAX_BYTES {
@@ -462,7 +466,7 @@ impl ChunkedDecoder {
                   "malformed or trailing bytes after aws-chunked trailers",
                 ));
               }
-              let trailer_bytes = core::mem::take(&mut self.buf);
+              let trailer_bytes = take(&mut self.buf);
               self.verify_trailers(&trailer_bytes)?;
               self.phase = Phase::Done;
             } else {
@@ -643,7 +647,7 @@ impl ChunkedDecoder {
       ));
     }
 
-    let hashers = core::mem::take(&mut self.trailer_hashers);
+    let hashers = take(&mut self.trailer_hashers);
     for (name, alg, hasher) in hashers {
       let Some((_, val)) = parsed.iter().find(|(k, _)| k == &name) else {
         return Err(Error::InvalidChunked(
