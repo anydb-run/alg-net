@@ -4646,3 +4646,59 @@ EY8eeJ-uRw9N6qGnuXax0Q `verify`: parol ilə kodlanmış həşi sabit zamanlı ş
 RdypQbpdo1h8j7Zf4bO_gw `verify_with_scratch`: iş sahəsi buferindən istifadə edərək sabit zamanlı yoxlama aparmaq; rejim uyğun gəlmədikdə `false` qaytarır.
 2USvR6iNEKBFzudR9Rqlyw `needs_rehash`: kodlanmış versiya hədəf rejimlə uyğun gəlmədikdə və ya naməlum versiya olduqda `true` qaytarır.
 h5qg1cXrrxHxykzPVOTqAQ `Scratch`: təkrar istifadəni və açıq sıfırlamanı dəstəkləyən, destruktorda isə avtomatik sıfırlanan universal yaddaş matrisi.
+@README.md/hu/MX9Oc-kOMp3A3PFcx_Klhw
+2jxWEMlw4rfk9QuFys_iEw # drs_kdf
+uROeI-XJLSalGUJhY-1Bpg Hibrid mélység-robusztus és bitfordítási gráfstruktúrára épülő, memóriaigényes jelszóhasító könyvtár, amely kétdimenziós BlaMka körfüggvényt és rögzített hosszúságú, sózott bináris kimenetet használ, a [fearless_simd](https://crates.io/crates/fearless_simd) révén pedig platformfüggetlen, biztonságos vektoros gyorsítást biztosít.
+_GojbSemJblchqyzfyB9cg # Jellemzők
+jIBxlBS-zM60nHuBIRGvgA Egyszálas, determinisztikus memóriagráf: az első körben tisztán adattól független mélység-robusztus és bitfordítási gráfélek használatosak, így elkerülhetők a több bérlő által közösen használt gyorsítótár időzítés-alapú mellékkönyvei.
+xcfZCcps9nd6ji_UjjQtJA Ellenállás a szakkészülékek idő–memória kompromisszumaival: az alapértelmezett hibrid üzemmód a későbbi körökben adattól függő memóriahozzáférést vezet be; választható minden körre kiterjedő, tisztán adattól független üzemmód is.
+dXjh6SC2FNnViXv2LTy5DQ Rögzített hosszúságú bináris kódolás: a kimenet mindig 49 bájtból áll, sorrendben a verziószámból, a véletlenszerű sóból és az ellenőrző összefoglalásból.
+manCLepuuBZ2fG_2lMxN8Q Újrahasználat és automatikus törlés: általános munkaterületi puffer áll rendelkezésre, amely a hatókör elhagyásakor vagy explicit meghívás esetén bájtónként, illékonyan törlődik.
+X1osgmIMgxKd5GQkt9Aoow Állandó idejű ellenőrzés: az ismeretlen verziószám közvetlenül elutasításra kerül, az összefoglalók összehasonlítása pedig bájtónkénti XOR-akumulációval történik.
+7n8YdU8MfiuGLgR0HJ713g # Kimeneti elrendezés
+e_2ovo3Lwn5IhqU3qn8phw eltolás: verzió-bájt, amely a fordításkori blokkok számát és a körök üzemmódját jelöli.
+UE7LeFQmDjvSQt0-PVYhaQ 1–17. eltolás: véletlenszerű só, amelyet az operációs rendszer biztonságos véletlenszám-forrása generál.
+DNaUXXmH8s3JjQ9awxHGGA 17–49. eltolás: származtatott ellenőrző összefoglalás, amely a [blake2](https://crates.io/crates/blake2) változó hosszúságú kimenetű hasítójából származik.
+pwIWmUPSWELuOgr_JrGGNw # Paraméteres üzemmódok
+cs33czhu9PEkxKZG5btg9g `VER_V1`: alapértelmezett hibrid üzemmód, 4 MiB memória, három iterációs kör.
+nkqQ-T2LE_eXL7Y9oG4Ufw `VER_V2`: fokozott érzékenységű hibrid üzemmód, 16 MiB memória, három iterációs kör.
+0c1o9-0VpgQa4q1Tj8WkhA `VER_V1_IMHF`: minden körre kiterjedő, tisztán adattól független üzemmód, 4 MiB memória, három iterációs kör.
+d43qQInY_dId-WEfcYtS-g # Használati példa
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+D8oFL1av05SwB2OnpaU1OQ use drs_kdf::{
+oJaxZSy_dEL9qZOW0TE0RA Result, SALT_LEN, Scratch, VER_V1, VER_V1_IMHF, VER_V2, hash, hash_with_scratch, hash_with_ver,
+xiBPUBfCZHOEgF0Cn5bI1Q needs_rehash, verify, verify_with_scratch,
+id1Oj1WOuisui9rFDYoObA fn main() -> Result<()> {
+w6rhDNambbeN8tZn90JmGg let password = b"correct horse battery staple";
+wvCtDHXubQDeLAG2mVy-Hw // Hasítási érték számítása alapértelmezett üzemmóddal és rendszeres véletlenszerű sóval
+2bzO85_mPQDs3X0S8WC7dg let encoded = hash(password)?;
+2uZeIb0RArF3vvCCdjsjNA assert!(verify(password, &encoded));
+lvoqYR9MYQoffSgNObOZUw assert!(!verify(b"wrong password", &encoded));
+bx_D18xgUEx4aJ-De-ZnUw assert!(!needs_rehash(&encoded, VER_V1));
+MWnNkWtwQC9WhS_EkL9wiA assert!(needs_rehash(&encoded, VER_V2));
+JUUtPeVWI3LuXGYBLo_RnA // Hasítási érték számítása minden körre kiterjedő, tisztán adattól független üzemmóddal
+D4qBOH-DdxPNIxwDuMZTcg let imhf = hash_with_ver(password, VER_V1_IMHF)?;
+08LJp1xPuu288TfCzDCv1w assert!(verify(password, &imhf));
+N_ydeYsj5eQqnlvdbI2R-Q // Újrahasznált, automatikusan törlődő munkaterületi pufferrel végzett hasítási és ellenőrzési művelet
+WDMgW2KZo3yuyCt3d9r0tQ let salt = [7u8; SALT_LEN];
+jodlCH9XUOlzeC-SQyLXhg let mut scratch = Scratch::<4096>::new();
+vQFI167NV3NAuF9d1xEWeQ let reused = hash_with_scratch(password, VER_V1, salt, &mut scratch)?;
+0U0unScROMGepSfyT5E6HQ assert!(verify_with_scratch(password, &reused, &mut scratch));
+Hzd71JCk3c5revKXUSmnTA scratch.zeroize();
+w6GTIAScVXgOIf5wn_ui1Q println!(
+eCVJc-uZD_viSfvnEOmy3w "ver={} len={} verify={} rehash_to_v2={}",
+E1DjNb_JtL_8NkXaBH_eiw encoded[0],
+tXYapWjfzihFKl5N8vvf5g encoded.len(),
+qww7hXK-CAk8Ee7qJyPi7g verify(password, &encoded),
+B6MKWgWRjuWFKaWExrqzPQ needs_rehash(&encoded, VER_V2),
+IiaUsE3iirBwE11e74ZaEA Ok(())
+j9puHgaNvpb1sY_XsgqlVw ```
+W5RoG9RiPq57Km0_NDO9cQ # Felületi leírás
+YCYO0m4t2N-KNaaqgIVewQ `hash`: rögzített hosszúságú jelszóhasítási értéket állít elő alapértelmezett üzemmóddal és véletlenszerű sóval.
+qzR-92wxsPR_n4rZSz2-HA `hash_with_ver`: megadott verziós üzemmóddal állít elő véletlenszerű sót.
+lx090lUp95IzcbcJVWqMAw `hash_with_ver_salt`: megadott verziós üzemmódot és külső sóértéket használ, determinisztikus eredményt adva.
+9FMJsdZlkcjx4xitt8QHdw `hash_with_scratch`: a hívó által biztosított munkaterületi pufferrel számítja ki a hasítási értéket.
+EY8eeJ-uRw9N6qGnuXax0Q `verify`: állandó idejű jelszó- és kódolt hasítási érték-ellenőrzést végez; ismeretlen verzió esetén hamis értéket ad vissza.
+RdypQbpdo1h8j7Zf4bO_gw `verify_with_scratch`: a munkaterületi puffer újrahasználatával hajtja végre az állandó idejű ellenőrzést; az üzemmódok egyeztetlensége esetén hamis értéket ad vissza.
+2USvR6iNEKBFzudR9Rqlyw `needs_rehash`: igaz értéket ad vissza, ha a kódolt verzió nem egyezik a célüzemmóddal, vagy ismeretlen verzióról van szó.
+h5qg1cXrrxHxykzPVOTqAQ `Scratch`: általános memóriamátrix, amely támogatja az újrahasználatot, az explicit törlést, valamint a destrukció során automatikus törlést.

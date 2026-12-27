@@ -12,7 +12,7 @@ Hibrid mélység-robusztus és bitfordítási gráfstruktúrára épülő, memó
 
 ## Kimeneti elrendezés
 
-- 0. eltolás: verzió-bájt, amely a fordításkori blokkok számát és a körök üzemmódját jelöli.
+- eltolás: verzió-bájt, amely a fordításkori blokkok számát és a körök üzemmódját jelöli.
 - 1–17. eltolás: véletlenszerű só, amelyet az operációs rendszer biztonságos véletlenszám-forrása generál.
 - 17–49. eltolás: származtatott ellenőrző összefoglalás, amely a [blake2](https://crates.io/crates/blake2) változó hosszúságú kimenetű hasítójából származik.
 

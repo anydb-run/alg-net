@@ -4954,3 +4954,62 @@ yoOseSXU8ph9BxDQT2mHxw # ಸ್ಟೇಟ್‌ಲೆಸ್ ಹೋಸ್ಟ್‌
 joLSQTyYyD2qcM8UZYC6PQ `v6-<16-ಅಕ್ಷರಗಳ ಪುಟ್ಟ ಹೆಕ್ಸ್>.<host_label>.v6.<root_base>` ರೂಪವನ್ನು ಬಳಸಿ.
 cj-o9Ei847M3HgiNyyEeyg `encode_fcrdns`: ಟ್ಯಾಗ್‌ಗಳು ಮತ್ತು ಮೂಲ ಡೊಮೇನ್‌ನ ಡೊಮೇನ್ ಮಾನದಂಡ ಅಕ್ಷರಗಳು, ಖಾಲಿಯಲ್ಲದಿರುವಿಕೆ ಮತ್ತು ಉದ್ದದ ನಿಯಂತ್ರಣಗಳನ್ನು ಪರಿಶೀಲಿಸಿ; ಪುಟ್ಟ ಅಕ್ಷರಗಳಿಗೆ ಏಕರೂಪಗೊಳಿಸಿ ಹೋಸ್ಟ್‌ನಾಮವನ್ನು ಹೊರಹಾಕಿ.
 vYYDK-0GQ7YgzK7g0d1RmQ `decode_fcrdns`: ಹೋಸ್ಟ್‌ನಾಮವನ್ನು ಅಕ್ಷರದ ಬೃಹತ್/ಪುಟ್ಟತನದಿಂದ ಸ್ವತಂತ್ರವಾಗಿ ವಿಶ್ಲೇಷಿಸಿ ಮತ್ತು ಒಂದು ಅಂತ್ಯದ ಬಿಂದುವನ್ನು ಅನುಮತಿಸಿ; ಮೂಲ ಡೊಮೇನ್ ಮತ್ತು ಟ್ಯಾಗ್‌ಗಳನ್ನು ಪರಿಶೀಲಿಸಿದ ನಂತರ ಪುಟ್ಟ ಅಕ್ಷರಗಳ ಹೋಸ್ಟ್ ಟ್ಯಾಗ್ ಮತ್ತು ಇಂಟರ್ಫೇಸ್ ಗುರುತನ್ನು ಹಿಂತಿರುಗಿಸಿ.
+@README.md/lo/INcBvFM6U-VerV0wPSIaJg
+-LwuPb6zOJnidKbRmSpWrQ # ກຸ່ມຄຳນຳໜ້າ IPv6 /64 ແລະ ການລະຫັດ/ຖອດລະຫັດຊື່ໂດເມນຍ້ອນກັບແບບບໍ່ມີສະຖານະ
+QSXrMO_otpcwlTx6G1Wgtw `v6pool` ສະໜອງປະເພດຄ່າຄຳນຳໜ້າ IPv6 `/64`, ການຫຼີກລ່ຽງຕົວລະບຸສ່ວນຕໍ່ທີ່ສະຫງວນໄວ້ ແລະ ການຜະລິດແບບກຳນົດແນ່ນອນ, ການເຂົ້າລະຫັດ-ຖອດລະຫັດສອງທິດທາງແບບບໍ່ຈັດສັນຂອງ `ip6.arpa.`, ແລະ ການເຂົ້າລະຫັດ-ຖອດລະຫັດຊື່ໂຮສ DNS ຍ້ອນກັບແບບຢືນຢັນລ່ວງໜ້າແບບບໍ່ມີສະຖານະ.
+npykc_eUgJOsZ4kel4uA8g ເມື່ອປິດ `std` ເປັນຄ່າເລີ່ມຕົ້ນ ຍັງສາມາດໃຊ້ໃນສະພາບແວດລ້ອມ `no_std` ບວກ `alloc` ໄດ້. ການເຂົ້າລະຫັດ ແລະ ຖອດລະຫັດຫຼັກບໍ່ຂຶ້ນກັບ regex ແລະ ເຟຣມເວີກການຊີຣິອະລິເຊຊັນ, ການ hash ໃຊ້ [ihash](https://atomgit.com/anydb/alg-hash/blob/main/ihash/README.md) ຢ່າງເປັນເອກະພາບ.
+BToVobQvOJ2eIicmbQg8UA # ການນຳໃຊ້
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+SMXo6v8BUyK9AGCgXsI1Hg use core::net::Ipv6Addr;
+IOoNhxiMNkozFTel7aWffw use v6pool::{
+ZR5jsWDEMHdbPLyE-zXgTw IP6_ARPA_MAX_LEN, Prefix64, decode_fcrdns, decode_ip6_arpa, derive_iid, encode_fcrdns,
+eDT0uhczUDyJs58NNhOzMA encode_ip6_arpa, iid_from_seed, is_reserved_iid,
+yB00hC8aJrkCpvjZmwZcGQ fn main() -> v6pool::Result<()> {
+UGX7QNozG4UkcUHnllOBRw // ສ້າງຄຳນຳໜ້າ /64 ຈາກທີ່ຢູ່ ແລະ ເຮັດໃຫ້ບິດເຈົ້າບ້ານເປັນສູນ。
+eMGtICkz34p8Fuqc5xnsgw let prefix = Prefix64::from_ipv6("2001:db8:1:2::99".parse().expect("ທີ່ຢູ່ IPv6 ທີ່ຖືກຕ້ອງ"));
+ZJs9zqt30SOwnewZmUyBzA assert_eq!(
+AnNk1LWSjcPW4ho_jFMFZQ prefix.network(),
+RACzhdEfKoSBxOQ4OWHkJw "2001:db8:1:2::".parse::<Ipv6Addr>().expect("ເຄືອຂ່າຍຍ່ອຍທີ່ຖືກຕ້ອງ")
+zDmTj63-PNBISBd3Sy57uQ // ການຜະລິດຕົວລະບຸການເຊື່ອມຕໍ່ທີ່ບໍ່ສະຫງວນແບບກຳນົດແນ່ນອນ.
+JNVAKhyXRYwCfZ_Y7AHVdQ let iid = derive_iid(42, 1);
+wdHGoasALOfW8LtuIE-hMA assert!(!is_reserved_iid(iid));
+nXEYMfEhI5ielTpVHZ4Ozw assert_eq!(iid, derive_iid(42, 1));
+eBzz4o4d1oewzWwrDrdp_w assert!(!is_reserved_iid(iid_from_seed(0)));
+5gBbj8_B0_XDdF5StYT5PQ let addr = prefix.compose(iid);
+VsWhA8Db2HhSnvT7SkwYsA assert!(prefix.contains(addr));
+xWwzf_7bDdA61vd7cGB--A // ດຳເນີນການເຂົ້າລະຫັດ/ຖອດລະຫັດສອງທິດທາງ ip6.arpa. ເທິງບັບເຟີ stack.
+Cb8RCo2D8nh0RIWK8SkPSA let mut buf = [0u8; IP6_ARPA_MAX_LEN];
+U3ZnwGL5TLUYnoqP4UGbpQ let arpa = encode_ip6_arpa(addr, &mut buf);
+jiForognMyCWz6jbMgIFWQ assert_eq!(arpa.len(), IP6_ARPA_MAX_LEN);
+G-N3OEcAQAt3Jqs7GUaJiQ assert_eq!(decode_ip6_arpa(arpa), Some(addr));
+zDlj-V3y-xz7AT3uzIl5dA // ການໄປ-ກັບສອງທິດທາງຂອງຊື່ໂຮສທາງໜ້າ ແລະ ທາງກັບ ແບບບໍ່ມີສະຖານະ.
+E-Mejkz08IReNpmzyvUM6w let fqdn = encode_fcrdns(iid, "mx1", "example.com")?;
+ZJs9zqt30SOwnewZmUyBzA assert_eq!(
+v4cxOYOme9cCZwbul4XXKw decode_fcrdns(&fqdn, "example.com"),
+Xt9fn27ojlXOm3KZEHk0Sw Some(("mx1".into(), iid))
+vDq-PBRpubCJojQvX1OC9A println!("addr={addr}");
+xpx2E1wRv6Yu27Z_Dkkwlg println!("arpa={arpa}");
+TP-Jr8GUGW2iKYbsBnMk6w println!("fqdn={fqdn}");
+IiaUsE3iirBwE11e74ZaEA Ok(())
+j9puHgaNvpb1sY_XsgqlVw ```
+W5RoG9RiPq57Km0_NDO9cQ # ຄຳອະທິບາຍຂອງອິນເຕີເຟສ
+TaaRQ6RZ7ftt9KTpWX7Axg # Prefix64
+-r-Sr9i_Sp4J510KfhWnBg ເກັບຮັກສາໄບຕ໌ຄຳນຳໜ້າເຄືອຂ່າຍແບບ big-endian, ຮອງຮັບການສ້າງ, ການກວດສອບການບັນຈຸ ແລະ ການຕໍ່ທີ່ຢູ່.
+sYi3VGQQE9Hko3gawjGJ-A `from_octets`：ສ້າງຄຳນຳໜ້າ `/64` ຈາກອາເຣໄບຕ໌ແບບ big-endian.
+SDhC6V0h8uFxcbOpAw2xaQ `from_ipv6`：ດຶງ 64 ບິດສູງຂອງທີ່ຢູ່ ແລະ ປິດບັງບິດເຈົ້າພາບ。
+QEHkO95Xf-ShRgN_8gQ9xg `octets`：ສົ່ງຄືນແຖວໄບຕ໌ຂອງຄຳນຳໜ້າ。
+GJnFIqdgpldZyV-xqNi7Lw ສົ່ງຄືນທີ່ຢູ່ຖານຂອງສ່ວນເຄືອຂ່າຍທີ່ຕັ້ງບິດໂຮສໃຫ້ເປັນສູນ。
+voRKCk4sj4PW57-f0JgLBA ກວດສອບວ່າທີ່ຢູ່ເປັນຂອງຄຳນຳໜ້າ `/64` ປັດຈຸບັນ ຫຼືບໍ່。
+G7OV8mJ7TzV0wI1E3S7I8g ນຳຄຳນຳໜ້າ ແລະ ຕົວກຳນົດອິນເຕີເຟສ ມາປະກອບເປັນທີ່ຢູ່ IPv6 ທີ່ສົມບູນ。
+UY8bA8vkT6UeRoAkRcyPlw # ການຫຼີກລ່ຽງ ແລະ ການສະກັດຕົວລະບຸທີ່ສະຫງວນ
+OMnUnNKgemNLig2P05GS8A `is_reserved_iid`: ກຳນົດ subnet router anycast `0`, default gateway `1`, ບິດຕ່ຳທັງໝົດເປັນສູນ, ສ່ວນທີ່ສະຫງວນ RFC 5453, ສ່ວນ subnet anycast RFC 2526 ແລະ ສ່ວນທີ່ສະຫງວນ IANA Ethernet EUI-64.
+hll1ujaF4CRLvk0cgaioNw `derive_iid`: ລວມຕົວເລກໂດເມນ ແລະ ລຸ້ນ, ຜ່ານ `ihash::hash64` ສະກັດຕົວລະບຸການໂຕ້ຕອບທີ່ບໍ່ໄດ້ສະຫງວນຢ່າງກຳນົດໄດ້。
+RLu3dCgWszU5ROZkZfbWMA `iid_from_seed`: ຈັບຄູ່ເມັດໃດໆໄປສູ່ຕົວລະບຸການໂຕ້ຕອບທີ່ບໍ່ໄດ້ສະຫງວນຢ່າງກຳນົດໄດ້。
+8Twf2POwgW4GNIGCvmWK5w # ip6.arpa. ໂດເມນຍ້ອນກັບ
+jCsvwGWaXSyzTnnpePOIOw `IP6_ARPA_MAX_LEN`：ຄວາມຍາວໄບຕ໌ຄົງທີ່ຂອງໂດເມນຍ້ອນກັບ `ip6.arpa.` ໃນຮູບແບບຕົວພິມນ້ອຍມາດຕະຖານ。
+P_F5l_YCXtLGcPaY-okX-Q `encode_ip6_arpa`: ຂຽນ nibble ຍ້ອນຫຼັງຕົວນ້ອຍ ແລະ ຄໍາຕໍ່ທ້າຍ `.ip6.arpa.` ລົງໃນ stack buffer ທີ່ຜູ້ເອີ້ນສະໜອງໃຫ້, ບໍ່ມີການຈັດສັນ heap.
+_5z6eG6R-mJVFfbNjWid3Q `decode_ip6_arpa`: ແປງຊື່ໂດເມນ `ip6.arpa` ໂດຍບໍ່ສົນຕົວພິມນ້ອຍ-ໃຫຍ່, ອະນຸຍາດໃຫ້ມີ ຫຼື ບໍ່ມີຈຸດທ້າຍດຽວ, ປະຕິເສດຕົວອັກສອນທີ່ບໍ່ຖືກຕ້ອງ, ຈໍານວນ nibble ທີ່ບໍ່ເປັນມາດຕະຖານ ແລະ ຄໍາຕໍ່ທ້າຍທີ່ຜິດ.
+yoOseSXU8ph9BxDQT2mHxw # ການເຂົ້າລະຫັດ ແລະ ຖອດລະຫັດຊື່ໂຮສແບບບໍ່ມີສະຖານະ
+joLSQTyYyD2qcM8UZYC6PQ ໃຊ້ຮູບແບບ `v6-<16位小写hex>.<host_label>.v6.<root_base>`.
+cj-o9Ei847M3HgiNyyEeyg `encode_fcrdns`: ກວດສອບອັກສອນຕາມມາດຕາຊື່ເດືອນ, ເງື່ອນໄຂບໍ່ເປັນຫົວ ແລະ ຕົ້ນໄລຍະ ຂອງ label ແລະ root domain, ຄ່ອນໄປເປັນຕົວອັກສອນນ້ອຍ ແລ້ວອອກຊື່ໄຊເຊີ.
+vYYDK-0GQ7YgzK7g0d1RmQ `decode_fcrdns`：ຕັກສະເປກຊື່ໂຮດສ໌ແບບບໍ່ອ່ອນໄຫວຕໍ່ຂະໜາດອັກສອນ ແລະ ຍອມຮັບຈຸດສຸດທ້າຍໜຶ່ງຕົວ, ກວດກາດ່ອເມນຫຼັກ ແລະ ແທກ ແລ້ວຍ້ອນຄືນແທກໂຮດສ໌ອັກສອນລຶ່ງ ແລະ ຕົວປະກອບໂຫຼດ。
