@@ -26,3 +26,1137 @@ xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
 j9puHgaNvpb1sY_XsgqlVw ```
 dKQa2tcbBxICavjnL1TICg Use `parse` to read a subnet with a prefix length, or pass an address and prefix length to `new`. For a mapped address, the prefix length minus 96 must fall within the IPv4 range; otherwise construction fails. `network` and `prefix` return normalized results.
 B89nbI3nnLAuYpkqqLaZOw `contains` first normalizes the address being queried, then compares within the same family. Therefore, a native IPv6 default subnet does not contain mapped addresses. Protocol fields that need to preserve the original address family should store the original value separately.
+@README.md/tg/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Мутобиқсозии соҳаҳои шабака барои суроғаҳои ду-стек
+u4yaXLyOIGmCWrod4je11g `CidrNet` суроғаҳои IPv4-ро, ки ба шакли IPv6 интиқол дода шудаанд, бо суроғаҳои аслии IPv4 дар як оилаи суроғаҳо муқоиса мекунад. Ҳангоми сохторан битҳои мизбон тоза карда мешаванд, дар санҷиши такрорӣ танҳо нормализатсияи суроға ва муқоисаи ниқб лозим аст. Тафсир ва пурсиш ҳарду ҳофиза ҷудо намекунанд.
+mam74TXYfvXwZ8xNmyZa9A # Истифода
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Бо `parse` соҳаи шабакаро бо дарозии пешсаф хонед, бо `new` суроға ва дарозии пешсафро гузаронед. Дарозии пешсафи суроғаи интиқолшуда бояд, баъди кам кардани 96, дар доираи IPv4 ҷой гирад, агар набошад сохторан бемавҷе мешавад. `network` ва `prefix` натиҷаи нормализатсияшударо бармегардонанд.
+B89nbI3nnLAuYpkqqLaZOw `contains` аввал суроғаи пурсишнамударо нормализатсия мекунад, баъдан соҳаҳои шабакаи ҳам-оиларо муқоиса мекунад. Бинобар ин, соҳаи пешфарзии аслии IPv6 низ суроғаҳои интиқолшударо дар бар намегирад. Майдонҳои протоколӣ, ки бояд оилаи аслии суроғаҳоро нигоҳ доранд, қиматҳои аслӣ-ро ҷудогона нигоҳ доранд.
+@README.md/el/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Αντιστοίχιση διακλάδωσης δικτύου σε διπλού σταθμού διευθύνσεις
+u4yaXLyOIGmCWrod4je11g `CidrNet` συγκρίνει IPv4 διευθύνσεις χαρτογραφημένες ως IPv6 με ιθαγενείς IPv4 διευθύνσεις εντός της ίδιας οικογένειας διευθύνσεων. Κατά τη δημιουργία καθαρίζονται τα bits υπολογιστή· για έλεγχο διπλοπαθείας αρκεί η κανονικοποίηση της διεύθυνσης και η σύγκριση της μάσκας. Η ανάλυση και η αναζήτηση δεν εκχωρούν μνήμη.
+mam74TXYfvXwZ8xNmyZa9A # Χρήση
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Χρησιμοποιήστε το `parse` για ανάγνωση διακλάδωσης δικτύου με μήκος προτύπου, ή το `new` για εισαγωγή διεύθυνσης και μήκους προτύπου. Το μήκος προτύπου μιας χαρτογραφημένης διεύθυνσης, αφαιρουμένου των 96, πρέπει να βρίσκεται ضمن IPv4, ειδάλλως η δημιουργία αποτυγχάνει. Τα `network` και `prefix` επιστρέφουν κανονικοποιημένα αποτελέσματα.
+B89nbI3nnLAuYpkqqLaZOw Το `contains` πρώτα κανονικοποιεί τη διεύθυνση προς έλεγχο και στη συνέχεια συγκρίνει διακλάδωση της ίδιας οικογένειας. Έτσι, οι προεπιλεγμένες διακλάδωσεις ιθαγενούς IPv6 δεν περιλαμβάνουν χαρτογραφημένες διευθύνσεις. Τα πεδία πρωτοκόλλου που πρέπει να διατηρούν την αρχική οικογένεια διεύθυνσης πρέπει να αποθηκεύουν ξεχωριστά την αρχική τιμή.
+@README.md/gu/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # દ્વિ-સ્ટેક એડ્રેસનું નેટવર્ક સેગમેન્ટ મેચિંગ
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6 તરીકે મેપ કરેલ IPv4 એડ્રેસ અને નેટિવ IPv4 એડ્રેસને એક જ એડ્રેસ પરિવારમાં સરખાવે. કન્સ્ટ્રક્શન દરમિયાન હોસ્ટ બિટ્સ સાફ કરવામાં આવે, ડુપ્લિકેશન ચેકમાં ફક્ત એડ્રેસ નોર્મલાઈઝ કરીને માસ્ક સરખાવવો પૂરતું છે. પાર્સિંગ અને ક્વેરી બંને યાદશક્તિ અલોકેટ કરતી નથી.
+mam74TXYfvXwZ8xNmyZa9A # વાપરવાની રીત
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` વડે પ્રિફિક્સ લંબાઈવાળું નેટવર્ક સેગમેન્ટ વાંચી શકાય, `new` માં એડ્રેસ અને પ્રિફિક્સ લંબાઈ પસંદ કરી પણ શકાય. મેપ કરેલ એડ્રેસની પ્રિફિક્સ લંબાઈમાંથી 96 બાદલે પછી IPv4 શ્રેણીમાં હોવું જરૂરી છે, અન્યથા કન્સ્ટ્રક્શન નિષ્ફળ થશે. `network` અને `prefix` નોર્મલાઈઝેલ પરિણામો પરત કરે.
+B89nbI3nnLAuYpkqqLaZOw `contains` પહેલાં ચકાસવાની એડ્રેસ નોર્મલાઈઝ કરે, ત્યારબાદ સમાન પરિવારના નેટવર્ક સેગમેન્ટ સાથે સરખાવે. તેથી નેટિવ IPv6 ડિફોલ્ટ નેટવર્ક સેગમેન્ટ પણ મેપ કરેલ એડ્રેસ ધરાવતું નથી. મૂળ એડ્રેસ પરિવાર રાખવા માટેના પ્રોટોકોલ ફીલ્ડ માટે મૂળ મૂલ્યનો અલગથી સંગ્રહ કરવો પડે.
+@README.md/hy/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Երկպատյուն համակարգի ցանցային հատվածների համապատասխանեցում
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv4 հասցեները, որոնք արտացույց են հաշվառվում որպես IPv6, և նախնական IPv4 հասցեները համեմատում է միասնական հասցեային ընտանիքի մեջ։ Կառուցման ժամանակ հոստային բիտերը մաքրվում են, իսկ կրկնվող ստուգման ժամանակ պետք է միայն նորմալիզացնել հասցեն և համեմատել մասկան։ Պարզումն և հարցումները չեն հատկացնում հիշողություն։
+mam74TXYfvXwZ8xNmyZa9A # Օգտագործում
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Օգտագործեք `parse`-ը՝ նախնական երկարությամբ ցանցային հատվածը կարդալու համար, կամ `new`-ը՝ փոխանցելու համար հասցե և նախնական երկարություն։ Արտացույց հասցեի նախնական երկարությունը 96-ից հանելուց հետո պետք է ընկնի IPv4 տիրույթում, թերևս կառուցումը կնահանգի։ `network`-ը և `prefix`-ը վերադարձնում են նորմալիզացված արդյունքներ։
+B89nbI3nnLAuYpkqqLaZOw `contains` նախ նորմալիզացնում է ստուգման հասցեն, իսկ այնուհետև համեմատում նույն ընտանիքի ցանցային հատվածները։ Այսպիսով, նախնական IPv6 լռելյայն ցանցային հատվածը նույնպես չի պարունակում արտացույց հասցեներ։ Պրոտոկոլային դաշտերը, որոնք պետք է պահպանեն սկզբնական հասցեային ընտանիքը, պետք է առանձին պահեն սկզբնական արժեքը։
+@README.md/pa/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # ਦੋ-ਸਟੈਕ ਦਾਅਿਕਾ ਦੇ ਨੇਟਵਰਕ ਬਲਾਕ ਮੇਲ
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6 ਵਿੱਚ ਮੈਪ ਕੀਤੇ IPv4 ਦਾਅਿਕਾ ਅਤੇ ਮੂਲ IPv4 ਦਾਅਿਕਾ ਨੂੰ ਇੱਕੋ ਦਾਅਿਕਾ ਪਰਿਵਾਰ ਵਿੱਚ ਤੁਲਨਾ ਕਰਦਾ ਹੈ। ਸੰਰਚਨਾ ਕਰਦੇ ਸਮੇਂ ਹੋਸਟ ਬਿੱਟ ਕਲੀਅਰ ਕੀਤੇ ਜਾਂਦੇ ਹਨ; ਡੁਪਲਿਕੇਟ ਜਾਂਚ ਲਈ ਸਿਰਫ਼ ਦਾਅਿਕਾ ਨਾਰਮਲਾਈਜ਼ੇਸ਼ਨ ਅਤੇ ਮਾਸਕ ਤੁਲਨਾ ਕਾਫ਼ੀ ਹੈ। ਪਾਰਸਿੰਗ ਅਤੇ ਕੁਐਰੀ ਦੋਵੇਂ ਮੈਮੋਰੀ ਨਹੀਂ ਅਸਾਈਨ ਕਰਦੇ।
+mam74TXYfvXwZ8xNmyZa9A # ਵਰਤੋਂ
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` ਨਾਲ ਪ੍ਰੀਫਿਕਸ ਲੰਬਾਈ ਵਾਲਾ ਨੇਟਵਰਕ ਬਲਾਕ ਪੜ੍ਹਿਆ ਜਾਂਦਾ ਹੈ, ਜਾਂ `new` ਨਾਲ ਦਾਅਿਕਾ ਅਤੇ ਪ੍ਰੀਫਿਕਸ ਲੰਬਾਈ ਪਾਈ ਜਾ ਸਕਦੀ ਹੈ। ਮੈਪ ਕੀਤੇ ਦਾਅਿਕਾ ਲਈ, ਪ੍ਰੀਫਿਕਸ ਲੰਬਾਈ 'ਚੋਂ 96 ਘਟਾਉਣ ਤੋਂ ਬਾਅਦ ਵਾਰੀ IPv4 ਰੇਂਜ ਵਿੱਚ ਆਉਣੀ ਚਾਹੀਦੀ ਹੈ, ਨਹੀਂ ਤਾਂ ਸੰਰਚਨਾ ਫ਼ੇਲ ਹੋਵੇਗੀ। `network` ਅਤੇ `prefix` ਨਾਰਮਲਾਈਜ਼ਡ ਨਤੀਜਾ ਮੋੜਦੇ ਹਨ।
+B89nbI3nnLAuYpkqqLaZOw `contains` ਪਹਿਲਾਂ ਜਾਂਚਣ ਲਈ ਦਾਅਿਕਾ ਨੂੰ ਨਾਰਮਲਾਈਜ਼ ਕਰਦਾ ਹੈ, ਫਿਰ ਇੱਕੋ ਪਰਿਵਾਰ ਦੇ ਨੇਟਵਰਕ ਬਲਾਕ ਤੁਲਨਾ ਕਰਦਾ ਹੈ। ਇਸ ਲਈ ਮੂਲ IPv6 ਡਿਫੌਲਟ ਨੇਟਵਰਕ ਬਲਾਕ 'ਚ ਮੈਪ ਕੀਤੇ ਦਾਅਿਕਾ ਨਹੀਂ ਹੁੰਦੇ। ਜਿਹਨਾਂ ਪ੍ਰੋਟੋਕੋਲ ਫੀਲਡ ਵਿੱਚ ਮੂਲ ਦਾਅਿਕਾ ਪਰਿਵਾਰ ਦੀ ਹਰਾਇ ਰਹਿਣੀ ਚਾਹੀਦੀ ਹੈ, ਉਨ੍ਹਾਂ ਦਾ ਮੂਲ ਮੁੱਲ ਵੱਖਰਾ ਸੰਭਾਲਣਾ ਪਵੇਗਾ।
+@README.md/nn/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Nettssegmentmatching for dobbelstakksadressar
+u4yaXLyOIGmCWrod4je11g `CidrNet` legg IPv4-adressar som er mappa til IPv6 og opphavlege IPv4-adressar i same adressefamilie for å samanlikne dei. Ved konstruksjon vert vertsdelen nullstilt, og ved duplikatsjekk treng ein berre å normalisere adressa og samanlikne maska. Verken parsing eller oppslag allokerer minne.
+mam74TXYfvXwZ8xNmyZa9A # Bruk
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Bruk `parse` til å lese eit nettssegment med prefikslengd, eller bruk `new` med adresse og prefikslengd som parameterar. Prefikslengda til den mappa adressa minus 96 må liggje innanfor IPv4-området, elles mislykkast konstruksjonen. `network` og `prefix` returnerer normaliserte resultat.
+B89nbI3nnLAuYpkqqLaZOw `contains` normaliserer først adressa som skal kontrollerast, og samanliknar deretter med nettssegmentet i same adressefamilie. Difor omfattar heller ikkje standardnettet for opphavleg IPv6 mappa adressar. Protokollfelt som skal behalde den opphavlege adressefamilien, må lagre opphavsverdien separat.
+@README.md/eo/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Kongruo de retsegmentoj per duobla-staka adresoj
+u4yaXLyOIGmCWrod4je11g `CidrNet` metas IPv4-adresojn mapitajn al IPv6 kaj nativajn IPv4-adresojn en la saman adresfamilion por komparo. Dum konstruado oni forigas la hostbitojn; dum ripeta kontrolado sufiĉas normaligi la adreson kaj kompari la maskon. Nek analizo nek serĉo asignas memoron.
+mam74TXYfvXwZ8xNmyZa9A # Uzo
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Uzu `parse` por legi retsegmenton kun prefiksa longo, aŭ `new` por transdoni adreson kaj prefikslongon. La prefiksa longo de mapita adreso minus 96 devas troviĝi en la intervalo de IPv4; alie la konstruado malsukcesas. `network` kaj `prefix` returnigas normaligitajn rezultojn.
+B89nbI3nnLAuYpkqqLaZOw `contains` unue normaligas la kontrolatan adreson kaj poste komparas ĝin kun retsegmento de la sama familio. Tial eĉ la defaŭlta retsegmento de nativa IPv6 ne enhavas mapitajn adresojn. Protokoloj, kiuj devas konservi la originan adresfamilion, devas aparte konservi la originalan valoron.
+@README.md/vi/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Khớp mạng cho địa chỉ hai ngăn xếp
+u4yaXLyOIGmCWrod4je11g `CidrNet` đặt các địa chỉ IPv4 được ánh xạ sang IPv6 và các địa chỉ IPv4 gốc vào cùng một họ địa chỉ để so sánh. Khi xây dựng, các bit máy chủ được xóa; khi kiểm tra lặp lại, chỉ cần chuẩn hóa địa chỉ và so sánh mặt nạ. Cả phân tích và truy vấn đều không cấp phát bộ nhớ.
+mam74TXYfvXwZ8xNmyZa9A # Cách sử dụng
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Dùng `parse` để đọc một mạng có độ dài tiền tố, hoặc dùng `new` để truyền địa chỉ và độ dài tiền tố. Độ dài tiền tố của địa chỉ được ánh xạ sau khi trừ đi 96 phải nằm trong phạm vi IPv4, nếu không quá trình xây dựng sẽ thất bại. `network` và `prefix` trả về kết quả đã chuẩn hóa.
+B89nbI3nnLAuYpkqqLaZOw `contains` trước tiên chuẩn hóa địa chỉ cần kiểm tra, sau đó so sánh với mạng cùng họ. Do đó, mạng mặc định của IPv6 gốc cũng không chứa các địa chỉ được ánh xạ. Các trường giao thức cần giữ nguyên họ địa chỉ gốc phải được lưu giá trị ban đầu riêng biệt.
+@README.md/ms/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Padanan subrangka bagi alamat dwi-tindan
+u4yaXLyOIGmCWrod4je11g `CidrNet` meletakkan alamat IPv4 yang dipetakan kepada IPv6 dan alamat IPv4 asli dalam famili alamat yang sama untuk perbandingan. Semasa pembinaan, bit hos dibersihkan; semasa pemeriksaan berulang, hanya perlu menormalkan alamat dan membandingkan topeng. Penghuraian dan pertanyaan tidak memperuntukkan memori.
+mam74TXYfvXwZ8xNmyZa9A # Penggunaan
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Gunakan `parse` untuk membaca subrangka dengan panjang awalan, atau gunakan `new` dengan menghantar alamat dan panjang awalan. Panjang awalan bagi alamat yang dipetakan, selepas ditolak 96, mestilah berada dalam julat IPv4; jika tidak, pembinaan akan gagal. `network` dan `prefix` mengembalikan hasil yang dinormalkan.
+B89nbI3nnLAuYpkqqLaZOw `contains` terlebih dahulu menormalkan alamat yang hendak disemak, kemudian membandingkannya dengan subrangka dalam famili yang sama. Oleh itu, subrangka lalai bagi IPv6 asli juga tidak merangkumi alamat yang dipetakan. Medan protokol yang perlu mengekalkan famili alamat asal perlu menyimpan nilai asalnya secara berasingan.
+@README.md/cs/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Shoda sítí pro adresy s dvojitým zásobníkem
+u4yaXLyOIGmCWrod4je11g `CidrNet` umísťuje adresy IPv4 převedené na IPv6 i nativní adresy IPv4 do stejného adresního prostoru pro srovnání. Při konstrukci se smazou hostitelské bity; při opakovaných kontrolách stačí normalizovat adresu a porovnat masku. Vyhodnocení ani dotazy nealokují paměť.
+mam74TXYfvXwZ8xNmyZa9A # Použití
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Síť s délkou prefixu načtete pomocí `parse`, případně předáte adresu a délku prefixu pomocí `new`. Délka prefixu mapované adresy po odečtení 96 musí spadat do rozsahu IPv4, jinak konstrukce selže. `network` a `prefix` vracejí normalizovaný výsledek.
+B89nbI3nnLAuYpkqqLaZOw `contains` nejprve normalizuje ověřovanou adresu a poté ji porovná se sítí ve stejném adresním prostoru. Výchozí síť nativního IPv6 proto mapované adresy nezahrnuje. Pole protokolu, která mají zachovat původní adresní prostor, je třeba uložit zvlášť.
+@README.md/sq/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Përputhja e segmentit të rrjetit për adresat me dy grumbuj
+u4yaXLyOIGmCWrod4je11g `CidrNet` i vendos në të njëjtën familje adresash për krahasim adresat IPv4 të hartuara në IPv6 dhe adresat origjinale IPv4. Gjatë ndërtimit hiqen bitët e hostit; gjatë kontrollit të përsëritur mjafton të normalizohen adresat dhe të krahasohen maskat. As analizimi, as kërkimi nuk alokojnë memorie.
+mam74TXYfvXwZ8xNmyZa9A # Përdorimi
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Përdorni `parse` për të lexuar një segment rrjeti me gjatësinë e prefiksit, ose `new` për të kaluar adresën dhe gjatësinë e prefiksit. Pas zbritjes së 96 nga gjatësia e prefiksit të adresës së hartuar, rezultati duhet të jetë brenda intervalit IPv4; përndryshe, ndërtimi dështon. `network` dhe `prefix` kthejnë rezultatin e normalizuar.
+B89nbI3nnLAuYpkqqLaZOw `contains` normalizon fillimisht adresën që duhet kontrolluar dhe më pas e krahason me segmentin e rrjetit të së njëjtës familje. Prandaj, as segmenti parazgjedhor i IPv6-së origjinale nuk përmban adresat e hartuara. Fushat e protokollit që duhet të ruajnë familjen origjinale të adresave duhet t'i ruajnë vlerat e tyre fillestare veçmas.
+@README.md/no/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Nettverksmatchning for dobbeltstabel-adresser
+u4yaXLyOIGmCWrod4je11g `CidrNet` sammenligner IPv4-adresser som er mappet til IPv6 med opprinnelige IPv4-adresser i samme adressefamilie. Under konstruksjon fjernes vertsdelen, og ved gjentatte kontroller er det bare nødvendig å normalisere adressen og sammenligne masken. Verken analyse eller oppslag allokerer minne.
+mam74TXYfvXwZ8xNmyZa9A # Bruk
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Bruk `parse` til å lese et nettverksintervall med prefixlengde, eller bruk `new` og angi adressen og prefixlengden. Prefixlengden for en mappet adresse minus 96 må ligge innenfor IPv4-området; ellers mislykkes konstruksjonen. `network` og `prefix` returnerer normaliserte resultater.
+B89nbI3nnLAuYpkqqLaZOw `contains` normaliserer først adressen som skal kontrolleres, og sammenligner deretter med nettverk i samme familie. Dermed omfatter heller ikke standardnettverket for opprinnelig IPv6 mappede adresser. Protokollfelter som skal bevare den opprinnelige adressefamilien, må lagres separat i originalverdien.
+@README.md/fr/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Correspondance des plages réseau pour les adresses double pile
+u4yaXLyOIGmCWrod4je11g `CidrNet` place les adresses IPv4 mappées en IPv6 et les adresses IPv4 natives dans la même famille d'adresses pour les comparer. Lors de la construction, les bits d'hôte sont effacés ; lors des vérifications répétées, il suffit de normaliser l'adresse et de comparer le masque. Aucune allocation mémoire n'est effectuée ni lors de l'analyse, ni lors des requêtes.
+mam74TXYfvXwZ8xNmyZa9A # Utilisation
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Utilisez `parse` pour lire une plage réseau avec sa longueur de préfixe, ou `new` en passant l'adresse et la longueur du préfixe. La longueur du préfixe de l'adresse mappée moins 96 doit se situer dans la plage IPv4, sinon la construction échoue. `network` et `prefix` renvoient des résultats normalisés.
+B89nbI3nnLAuYpkqqLaZOw `contains` normalise d'abord l'adresse à vérifier, puis compare la plage réseau de la même famille. Par conséquent, la plage réseau par défaut des IPv6 natifs n'inclut pas non plus les adresses mappées. Les champs de protocole nécessitant de conserver la famille d'adresses d'origine doivent voir leur valeur initiale sauvegardée séparément.
+@README.md/sk/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Porovnávanie sieťových segmentov dual-stack adries
+u4yaXLyOIGmCWrod4je11g `CidrNet` porovnáva IPv4 adresy mapované do IPv6 aj natívne IPv4 adresy v rámci rovnakej adresnej rodiny. Pri konštrukcii sa vymažú hostiteľské bity; pri opakovanej kontrole stačí normalizovať adresu a porovnať masku. Analýza aj vyhľadávanie nepridelujú pamäť.
+mam74TXYfvXwZ8xNmyZa9A # Použitie
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Na prečítanie sieťového segmentu s dĺžkou prefixu použite `parse`, prípadne cez `new` preložte adresu a dĺžku prefixu. Dĺžka prefixu mapovanej adresy po odčítaní 96 musí patriť do rozsahu IPv4, inak konštrukcia zlyhá. `network` aj `prefix` vrátia normalizované výsledky.
+B89nbI3nnLAuYpkqqLaZOw `contains` najprv normalizuje vyhľadávanú adresu a potom ju porovná so sieťovým segmentom rovnakej adresnej rodiny. Preto ani predvolený sieťový segment natívneho IPv6 neobsahuje mapované adresy. Polia protokolu, ktoré si majú zachovať pôvodnú adresnú rodinu, je potrebné uložiť samostatne s pôvodnou hodnotou.
+@README.md/ca/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Coincidència de subxarxes per a adreces de doble pila
+u4yaXLyOIGmCWrod4je11g `CidrNet` compara en la mateixa família d'adreces les adreces IPv4 mapejades a IPv6 i les adreces IPv4 natives. En construir-lo, esborra els bits d'amfitrió; en verificar duplicats, només cal normalitzar les adreces i comparar les màscares. Ni l'anàlisi ni les consultes reserven memòria.
+mam74TXYfvXwZ8xNmyZa9A # Ús
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Utilitzeu `parse` per llegir una subxarxa amb la seva longitud de prefix, o bé `new` passant-hi una adreça i la longitud del prefix. La longitud del prefix de l'adreça mapejada menys 96 ha de quedar dins del rang IPv4; altrament, la construcció fallarà. `network` i `prefix` retornen resultats normalitzats.
+B89nbI3nnLAuYpkqqLaZOw `contains` normalitza primer l'adreça a comprovar i després la compara amb subxarxes de la mateixa família. Per tant, les subxarxes per defecte de IPv6 natu tampoc no inclouen adreces mapejades. Els camps de protocol que necessitin conservar la família d'adreces original han de guardar-ne el valor original per separat.
+@README.md/ckb/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # هاوتاییکردنی مەودای تۆڕی ناونیشانە دوو-کۆڵانەکان
+u4yaXLyOIGmCWrod4je11g `CidrNet` ناونیشانە IPv4ـە وەک IPv6ـە مەپێدراوەکان و ناونیشانە IPv4ـە ڕەسەنەکان لە هەمان بنەماڵەی ناونیشاندا بەراورد دەکات. لە کاتی دروستکردندا بیتەکانی میوان پاک دەکرێنەوە؛ لە پشکنینە دووبارەکاندا تەنها پێویستە ناونیشانەکە یەکسان بکرێتەوە و ماسکەکە بەراورد بکرێت. نە شیکردنەوە و نە گەڕان هیچ بیرگەیەک تەرخان ناکەن.
+mam74TXYfvXwZ8xNmyZa9A # شێوازی بەکارهێنان
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg بە `parse` مەودای تۆڕی خەياڵی پێشگری درێژی بخوێنەوە؛ هەروەها دەتوانیت بە `new` ناونیشان و درێژیی پێشگر بنێریت. درێژیی پێشگری ناونیشانی مەپێدراو، دوای کەمکردنەوەی 96، دەبێت لە مەودای IPv4ـدا بێت؛ ئەگەرنا دروستکردن شکست دەهێنێت. `network` و `prefix` ئەنجامی یەکسانکراو دەگەڕێننەوە.
+B89nbI3nnLAuYpkqqLaZOw `contains` سەرەتا ناونیشانی پشکنراو یەکسان دەکاتەوە، پاشان مەودای تۆڕی هەمان بنەماڵە بەراورد دەکات. بۆیە مەودای تۆڕی بنەڕەتیی IPv6ـیش بە شێوەیەکی خۆکار ناونیشانی مەپێدراو لەخۆ ناگرێت. بۆ مەیدانە پڕۆتۆکۆلییەکانی کە پێویستە بنەماڵەی ناونیشانی ڕەسەن بپارێزن، دەبێت بەهای ڕەسەن بە جیا هەڵبگیرێت.
+@README.md/ky/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Эки стеколдук даректердин тармак сегментин дал келтирүү
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6га которулган IPv4 даректерин жана түпнуска IPv4 даректерин бир эле даректик үй-бүлөгө коюп салыштырат. Конструкциялоодо хост биттери өчүрүлөт, кайталап текшерүүдө болсо даректи бир калыпка келтирип, маскаларды гана салыштыруу жетиштүү. Талдоо жана издөө учурунда эч кандай эс тутум бөлүнбөйт.
+mam74TXYfvXwZ8xNmyZa9A # Колдонуу ыкмасы
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` аркылуу префикс узундугу менен берилген тармак сегментин окусаңыз болот, ошондой эле `new` аркылуу даректи жана префикс узундугун өткөрсөңүз болот. Которулган даректин префикс узундугунан 96ны алып салгандагы маани IPv4 диапазонунда болушу керек, болбосо конструкциялоо ийгиликсиз аяктайт. `network` жана `prefix` бир калыпка келтирилген натыйжаны кайтарат.
+B89nbI3nnLAuYpkqqLaZOw `contains` адегенде текшерилүүчү даректи бир калыпка келтирип, андан соң бир үй-бүлөгө кирген тармак сегменттери менен салыштырат. Ошондуктан түпнуска IPv6нын демейки тармак сегменти да которулган даректи камтыбайт. Баштапкы даректик үй-бүлөнүн протоколдук талааларын сактап калуу керек болсо, алардын түпнуска маанилерин өзүнчө сактаңыз.
+@README.md/cy/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Cyfatebiad parth rhwyd cyfeiriadau dwy stac
+u4yaXLyOIGmCWrod4je11g `CidrNet` yn cymharu cyfeiriadau IPv4 a mapir i IPv6 a chyfeiriadau IPv4 gwreiddiol o fewn yr un teulu cyfeiriadau. Wrth adeiladu, caiff y bitiau gwesteiwr eu clirio; wrth wirio droeon, dim ond normalaethu'r cyfeiriad a chymharu'r mask sydd ei angen. Nid yw naill ai dadansoddi na chwiliadu yn neilltuo cof.
+mam74TXYfvXwZ8xNmyZa9A # Defnydd
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Defnyddiwch `parse` i ddarllen parth rhwyd ag hyd rhagflas, neu ddefnyddiwch `new` i basio cyfeiriad a hyd y rhagflas. Rhaid i hyd y rhagflas ar gyfer cyfeiriad mapiedig, ar ôl tynnu 96 ohono, fod o fewn ystod IPv4; fel arall, bydd y adeiladu'n methu. Mae `network` a `prefix` yn dychwelyd canlyniadau wedi'u normalaethu.
+B89nbI3nnLAuYpkqqLaZOw `contains` yn normalaethu'r cyfeiriad dan archwilio yn gyntaf, yna'n cymharu â pharth rhwyd o'r un teulu. Felly, nid yw parth rhwyd rhagosodedig IPv6 gwreiddiol yn cynnwys cyfeiriadau mapiedig chwaith. Dylid cadw gwerthoedd gwreiddiol y meysydd protocol sy'n gofyn am gadw'r teulu cyfeiriadau gwreiddiol ar wahân.
+@README.md/fi/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Kahden pinon osoitteiden aliverkon vastaavuus
+u4yaXLyOIGmCWrod4je11g `CidrNet` asettaa IPv6:ksi kartoitetut IPv4-osoitteet ja alkuperäiset IPv4-osoitteet samaan osoiteperheeseen vertailua varten. Osoitteen isäntäosat nollataan rakentamisen yhteydessä, ja toistuvissa tarkistuksissa riittää normalisoida osoite ja verrata maskia. Tulkinnassa ja kyselyissä ei varata muistia.
+mam74TXYfvXwZ8xNmyZa9A # Käyttö
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` lukee aliverkon etuliitteen pituuden kanssa, ja `new` voi vastaanottaa osoitteen sekä etuliitteen pituuden. Kartoitetun osoitteen etuliitteen pituuden ja 96:n erotuksen on oltava IPv4:n sallimalla alueella, muuten rakentaminen epäonnistuu. `network` ja `prefix` palauttavat normalisoidut tulokset.
+B89nbI3nnLAuYpkqqLaZOw `contains` normalisoi ensin tarkistettavan osoitteen ja vertaa sitä sitten samaan perheeseen kuuluvaa aliverkkoa vastaan. Siksi alkuperäisen IPv6-osoitteen oletusaliverkko ei myöskään sisällä kartoitettuja osoitteita. Alkuperäisen osoiteperheen protokollakentät, jotka on säilytettävä, on tallennettava erikseen.
+@README.md/mn/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Хос давхарга хаягийн сүлжээний мужийн тохиролцоо
+u4yaXLyOIGmCWrod4je11g `CidrNet` нь IPv6 руу хувилагдсан IPv4 хаяг болон угаасаа IPv4 хаягийг нэг хаягийн бүлэгт харьцуулдаг. Бүтээхдээ хостын битүүдийг арилгаж байдаг тул давтан шалгахад хаягийг нэгдсэн хэлбэрт шилжүүлж, маскийг харьцуулахад л хангалттай. Шинжилгээ болон хайлтын үед санах ойд зай зарцуулахгүй.
+mam74TXYfvXwZ8xNmyZa9A # Хэрэглээ
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse`-ээр урдчилсан урттай сүлжээний мужийг уншиж болно, мөн `new`-ээр хаяг болон урдчилсан уртыг дамжуулж болно. Хувилагдсан хаягийн урдчилсан уртаас 96-ыг хассан утга IPv4-ийн хүрээнд байх ёстой, эс тэгвэл бүтээлт бүтэлгүйтэнэ. `network` болон `prefix` нь нэгдсэн хэлбэрийн үр дүнг буцаана.
+B89nbI3nnLAuYpkqqLaZOw `contains` эхлээд шалгах хаягийг нэгдсэн хэлбэрт шилжүүлж, дараа нь ижил бүлгийн сүлжээний мужтай харьцуулна. Иймээс угаасаа IPv6-ын анхдагч сүлжээний муж нь хувилагдсан хаягийг багтаахгүй. Анхны хаягийн бүлэгт зориулсан протоколын талбарыг хадгалах хэрэгтэй бол уг утгыг тусад нь хадгалах ёстой.
+@README.md/kk/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Екі стекалық мекенжайлардың желі сегментіне сәйкестігі
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6-ға аударылған IPv4 мекенжайларын және нативті IPv4 мекенжайларын бір мекенжай отбасында салыстырады. Құру кезінде хост биттері тазартылады, ал қайталап тексеру кезінде мекенжайды бірыңғай күйге келтіріп, масканы салыстыру ғана жеткілікті. Талдау мен іздеу кезінде ешқандай жады бөлінбейді.
+mam74TXYfvXwZ8xNmyZa9A # Қолдану
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` арқылы префикс ұзындығы бар желі сегментін оқуға, `new` арқылы мекенжай мен префикс ұзындығын беруге болады. Аударылған мекенжайдың префикс ұзындығынан 96-ны шегергенде алынған мән IPv4 ауқымына сәйкес келуі тиіс, әйтпесе құру сәтсіз аяқталады. `network` пен `prefix` бірыңғай күйге келтірілген нәтижені қайтарады.
+B89nbI3nnLAuYpkqqLaZOw `contains` алдымен тексерілетін мекенжайды бірыңғай күйге келтіріп, содан кейін бір отбасқа жататын желі сегменттерімен салыстырады. Сондықтан нативті IPv6-ның әдегенше желі сегменті де аударылған мекенжайды қамтымайды. Бастапқы мекенжай отбасының протоколдық өрістерін сақтау қажет болса, олардың бастапқы мәндерін бөлек сақтау керек.
+@README.md/gd/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Co-fhreagairt raointean-lìn airson seòlaidhean dà-stac
+u4yaXLyOIGmCWrod4je11g `CidrNet` a’ cur seòlaidhean IPv4 a chaidh a mhapadh gu IPv6 agus seòlaidhean IPv4 thùsail ann an aon ghnè-seòlaidh airson coimeas. Aig àm togail, thèid na bitichean-host a sguabadh às; aig sgrùdadh dùbailte, chan eil feum ach an seòladh a dhèanamh àbhaisteach agus na masgaichean a choimeas. Chan eil cuimhne air a leithid a thoirt seachad rè mìneachaidh no ceistean.
+mam74TXYfvXwZ8xNmyZa9A # Cleachdadh
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Faodar `parse` a chleachdadh gus raon-lìn le fad-ro-làimh a leughadh, no faodar seòladh agus fad-ro-làimh a phasgadh a-steach do `new`. Feumaidh fad-ro-làimh an t-seòlaidh mhapta, às dèidh 96 a thoirt air falbh, a bhith taobh a-staigh raon IPv4; air neo, teipidh an togail. Tha `network` agus `prefix` a’ tilleadh toraidhean àbhaisteach.
+B89nbI3nnLAuYpkqqLaZOw Tha `contains` a’ dèanamh an seòladh sgrùdaidh àbhaisteach an toiseach, an uair sin a’ coimeas raointean-lìn den aon ghnè-seòlaidh. Mar sin, chan eil raon-lìn àbhaisteach IPv6 thùsail a’ gabhail a-steach seòlaidhean mhapta. Ma tha feum air raointean pròtacail a chumail a’ dearbhadh an gnè-seòlaidh thùsail, feumar an luach tùsail a shàbhaladh fa leth.
+@README.md/mk/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Сопоставување на мрежни сегменти за двојни-стекови адреси
+u4yaXLyOIGmCWrod4je11g `CidrNet` ги споредува IPv4-адресите пресликани во IPv6 и изворните IPv4-адреси во иста фамилија адреси. При конструирање се чистат битовите на домаќинот, а при повторна проверка доволно е да се нормализираат адресите и да се споредат маските. Ни при парсирање ни при претрага не се доделува меморија.
+mam74TXYfvXwZ8xNmyZa9A # Употреба
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Со `parse` се читаат мрежни сегменти со должина на префикс, а со `new` се пренесуваат адреса и должина на префикс. Должината на префиксот на пресликана адреса, одземена за 96, мора да биде во опсегот на IPv4; во спротивно, конструирањето не успева. `network` и `prefix` враќаат нормализирани резултати.
+B89nbI3nnLAuYpkqqLaZOw `contains` прво ја нормализира адресата што се проверува, потоа ја споредува со мрежен сегмент од иста фамилија. Затоа ни стандардниот мрежен сегмент на изворен IPv6 не ги опфаќа пресликаните адреси. Полењата на протокол што треба да ја зачуваат изворната фамилија на адреси мора да ја зачуваат изворната вредност одделно.
+@README.md/ro/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Potrivirea segmentelor de rețea pentru adresele cu stivă duală
+u4yaXLyOIGmCWrod4je11g `CidrNet` plasează adresele IPv4 mapate la IPv6 și adresele IPv4 native în aceeași familie de adrese pentru comparație. La construire se elimină biții de gazdă; la verificările repetate este suficientă normalizarea adresei și compararea măștii. Nici analiza, nici interogarea nu alocă memorie.
+mam74TXYfvXwZ8xNmyZa9A # Utilizare
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Utilizați `parse` pentru a citi un segment de rețea cu lungimea prefixului sau `new` pentru a transmite adresa și lungimea prefixului. Lungimea prefixului adresei mapate, scăzută cu 96, trebuie să se încadreze în intervalul IPv4; altfel, construcția eșuează. `network` și `prefix` returnează rezultate normalizate.
+B89nbI3nnLAuYpkqqLaZOw `contains` normalizează mai întâi adresa de verificat, apoi compară segmentele de rețea din aceeași familie. Prin urmare, nici segmentul de rețea implicit IPv6 nativ nu include adresele mapate. Câmpurile de protocol care necesită păstrarea familiei de adrese originale trebuie salvate separat, cu valoarea lor inițială.
+@README.md/az/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # İki yığınlı ünvanların şəbəkə seqmentinə uyğunluğu
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6-ya çevrilmiş IPv4 ünvanlarını və nativ IPv4 ünvanlarını eyni ünvan ailəsində müqayisə edir. Qurularkən host bitləri təmizlənir, təkrar yoxlama zamanı isə yalnız ünvanı normallaşdırmaq və maskanı müqayisə etmək kifayətdir. Təhlil və sorğu zamanı heç bir yaddaş ayrılmır.
+mam74TXYfvXwZ8xNmyZa9A # İstifadə qaydası
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` vasitəsilə prefiks uzunluğu ilə birlikdə şəbəkə seqmentini oxumaq, həmçinin `new` vasitəsilə ünvanı və prefiks uzunluğunu ötürmək mümkündür. Çevrilmiş ünvanın prefiks uzunluğundan 96 çıxıldıqda nəticə mütləq IPv4 diapazonuna düşməlidir, əks halda quruluş uğursuz olacaq. `network` və `prefix` normallaşdırılmış nəticəni qaytarır.
+B89nbI3nnLAuYpkqqLaZOw `contains` əvvəlcə yoxlanılacaq ünvanı normallaşdırır, sonra isə eyni ailəyə aid şəbəkə seqmentləri ilə müqayisə edir. Buna görə də nativ IPv6-un standart şəbəkə seqmenti də çevrilmiş ünvanı əhatə etmir. İlkin ünvan ailəsinə aid protokol sahələrini saxlamaq üçün ilkin qiymətlər ayrıca qeyd edilməlidir.
+@README.md/ka/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # ორმაგი სტეკის მისამართების ქსელის მონაკვეთების შესაბამისობა
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6-ად რუკირებულ IPv4 მისამართებსა და ნატურალურ IPv4 მისამართებს ერთსა და იმავე მისამართების ოჯახში ადარებს. კონსტრუქციისას ჰოსტის ბიტები წმენდია; განმეორებითი შემოწმებისას საკმარისია მისამართის ნორმალიზება და ნიღბის შედარება. ანალიზისა და მოთხოვნის დროს მეხსიერება არ გამოიყოფა.
+mam74TXYfvXwZ8xNmyZa9A # გამოყენება
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse`-ით წაიკითხეთ პრეფიქსის სიგრძით აღნიშნული ქსელის მონაკვეთი; ასევე შეგიძლიათ `new`-ით გადასცეთ მისამართი და პრეფიქსის სიგრძე. რუკირებული მისამართის შემთხვევაში, პრეფიქსის სიგრძე 96-ით შემცირებული აუცილებლად უნდა მოხვდეს IPv4-ის დიაპაზონში, წინააღმდეგ შემთხვევაში კონსტრუქცია წარუმატებლად დასრულდება. `network` და `prefix` ნორმალიზებულ შედეგს აბრუნებს.
+B89nbI3nnLAuYpkqqLaZOw `contains` ჯერ ნორმალიზებს მოსაზიდად მისამართს, შემდეგ კი იმავე ოჯახის ქსელის მონაკვეთს ადარებს. ამიტომ ნატურალური IPv6-ის ნაგულისხმევი ქსელის მონაკვეთიც არ მოიცავს რუკირებულ მისამართს. თუ საჭიროა საწყისი მისამართების ოჯახის პროტოკოლური ველების შენახვა, მათი ორიგინალური მნიშვნელობები ცალკე უნდა შეინახოთ.
+@README.md/fa/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # تطبیق زیرشبکه‌های آدرس دو-پشته‌ای
+u4yaXLyOIGmCWrod4je11g `CidrNet` آدرس‌های IPv4 نگاشته‌شده به IPv6 و آدرس‌های بومی IPv4 را در یک خانواده آدرس قرار می‌دهد تا مقایسه شوند. هنگام ساخت، بیت‌های میزبان پاک می‌شوند و در بررسی‌های تکراری تنها نیاز است آدرس نرمال‌سازی و ماسک‌ها مقایسه شوند. هیچ‌یک از مراحل تجزیه یا جست‌وجو حافظه‌ای تخصیص نمی‌دهند.
+mam74TXYfvXwZ8xNmyZa9A # نحوه استفاده
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg می‌توان با `parse` زیرشبکه‌ای با طول پیشوند را خواند یا با `new` آدرس و طول پیشوند را وارد کرد. طول پیشوند آدرس نگاشته‌شده پس از کسر 96 باید در محدوده IPv4 قرار گیرد؛ در غیر این صورت ساخت شکست می‌خورد. `network` و `prefix` نتایج نرمال‌سازی‌شده را برمی‌گردانند.
+B89nbI3nnLAuYpkqqLaZOw `contains` ابتدا آدرس مورد بررسی را نرمال‌سازی می‌کند و سپس آن را با زیرشبکه‌های هم‌خانواده مقایسه می‌کند. بنابراین زیرشبکه پیش‌فرض IPv6 بومی نیز آدرس‌های نگاشته‌شده را دربرنمی‌گیرد. فیلدهای پروتکلی که نیاز به حفظ خانواده آدرس اصلی دارند، باید مقادیر اصلی خود را جداگانه ذخیره کنند.
+@README.md/da/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Matchning af netværkssegmenter for dobbeltstak-adresser
+u4yaXLyOIGmCWrod4je11g `CidrNet` sammenligner IPv4-adresser, der er kortlagt til IPv6, med oprindelige IPv4-adresser inden for samme adressefamilie. Ved konstruktion fjernes værtbitterne, og ved gentagne kontroller skal adressen normaliseres og masken sammenlignes. Hverken fortolkning eller forespørgsler allokerer hukommelse.
+mam74TXYfvXwZ8xNmyZa9A # Brug
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Brug `parse` til at læse et netværkssegment med præfikslængde, eller brug `new` til at angive adresse og præfikslængde. Præfikslængden for den kortlagte adresse minus 96 skal ligge inden for IPv4-området; ellers mislykkes konstruktionen. `network` og `prefix` returnerer normaliserede resultater.
+B89nbI3nnLAuYpkqqLaZOw `contains` normaliserer først den adresse, der skal kontrolleres, og sammenligner derefter netværkssegmenter inden for samme familie. Derfor omfatter det standardnetværkssegment for oprindelig IPv6 heller ikke kortlagte adresser. Protokolfelter, der skal bevare den oprindelige adressefamilie, skal gemme originalværdierne separat.
+@README.md/hi/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # डुअल-स्टैक पते के नेटवर्क सेगमेंट मिलान
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6 में मैप किए गए IPv4 पतों और मूल IPv4 पतों की तुलना एक ही पता फैमिली में करता है। निर्माण पर होस्ट बिट साफ़ किए जाते हैं, और पुनरावर्ती जाँच में केवल पते को सामान्यीकृत करके मास्क की तुलना करने की आवश्यकता होती है। पार्सिंग और क्वेरी दोनों में मेमोरी नहीं आवंटित की जाती।
+mam74TXYfvXwZ8xNmyZa9A # उपयोग
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` से प्रीफ़िक्स लंबाई वाले नेटवर्क सेगमेंट पढ़े जा सकते हैं, या `new` में पता और प्रीफ़िक्स लंबाई देकर निर्माण किया जा सकता है। मैप किए गए पते की प्रीफ़िक्स लंबाई से 96 घटाने पर परिणाम IPv4 सीमा में होना चाहिए, वरना निर्माण विफल हो जाएगा। `network` और `prefix` सामान्यीकृत परिणाम लौटाते हैं।
+B89nbI3nnLAuYpkqqLaZOw `contains` पहले खोजने वाले पते को सामान्यीकृत करता है, फिर समान फैमिली के नेटवर्क सेगमेंट से तुलना करता है। इसलिये मूल IPv6 का डिफ़ॉल्ट नेटवर्क सेगमेंट भी मैप किए गए पते को शामिल नहीं करता है। जिस प्रोटोकॉल फ़ील्ड में मूल पता फैमिली संरक्षित रखनी हो, उसका मूल मान अलग से सहेजें।
+@README.md/ar/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # مطابقة نطاقات الشبكة لعناوين المكدّس المزدوج
+u4yaXLyOIGmCWrod4je11g `CidrNet` تعامل العناوين الأصلية IPv4 والعناوين IPv4 المُحوَّلة إلى IPv6 ضمن عائلة عنوان واحدة للمقارنة. عند الإنشاء تُصفَّر بتات المضيف، وعند التحقق من التكرار يكفي توحيد العنوان ومقارنة القناع. لا يُخصَّص أيُّ ذاكرة أثناء التحليل أو الاستعلام.
+mam74TXYfvXwZ8xNmyZa9A # الاستخدام
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg استخدم `parse` لقراءة نطاق شبكة مع طول بادئة، أو استخدم `new` لتمرير العنوان وطول البادئة. يجب أن يقع طول بادئة العنوان المُحوَّل بعد طرح 96 ضمن نطاق IPv4، وإلا فشِل الإنشاء. تُرجع `network` و`prefix` النتائج المُوَحَّدة.
+B89nbI3nnLAuYpkqqLaZOw توحِّد `contains` العنوان المراد فحصه أولًا ثم تقارنه بنطاق الشبكة في نفس العائلة. لذا لا تشمل نطاقات IPv6 الافتراضية العناوين المُحوَّلة. إذا كانت حقول البروتوكول التي تحفظ عائلة العنوان الأصلية مطلوبة، وجب حفظ قيمها الأصلية بشكل منفصل.
+@README.md/sw/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Ulinganishaji wa sehemu ya mtandao ya anwani za staki mbili
+u4yaXLyOIGmCWrod4je11g `CidrNet` hulinganisha anwani za IPv4 zilizopangwa kama IPv6 na anwani asili za IPv4 katika familia moja ya anwani. Wakati wa kuunda, biti za mwenyeji hufutwa; katika ukaguzi wa mara kwa mara inatosha kurekebisha anwani na kulinganisha kifuniko. Uchambuzi na utafutaji havitoi kumbukumbu.
+mam74TXYfvXwZ8xNmyZa9A # Matumizi
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Tumia `parse` kusoma sehemu ya mtandao yenye urefu wa kiambishi, au tumia `new` kupitisha anwani na urefu wa kiambishi. Urefu wa kiambishi wa anwani iliyopangwa ukipunguzwa 96 lazima uwe ndani ya masafa ya IPv4, vinginevyo uundaji unashindwa. `network` na `prefix` hurudisha matokeo yaliyorekebishwa.
+B89nbI3nnLAuYpkqqLaZOw `contains` hurekebisha kwanza anwani inayochunguzwa, kisha hulinganisha sehemu ya mtandao ya familia hiyo hiyo. Kwa hiyo, sehemu ya mtandao ya chaguo-msingi ya IPv6 asili pia haijumuishi anwani iliyopangwa. Sehemu za itifaki zinazohitaji kuhifadhi familia asili ya anwani zinapaswa kuhifadhi thamani asili kando.
+@README.md/be/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Сутыкненне сеткавых дыяпазонаў для двухстэкавых адрасоў
+u4yaXLyOIGmCWrod4je11g `CidrNet` разглядае адрасы IPv4, адлюстраваныя ў IPv6, і натыўныя адрасы IPv4 ў адной сям'і адрасоў для іх параўнання. Пры стварэнні чысцяцца біты хоста, а пры паўторнай праверцы дастаткова толькі нармаваць адрас і параўноўваць маску. Разбор і запыт не выдзяляюць памяць.
+mam74TXYfvXwZ8xNmyZa9A # Спосаб выкарыстання
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg З дапамогай `parse` можна прачытаць сеткавы дыяпазон з даўжынёй прэфікса, таксама можна выкарыстаць `new`, перадаўшы адрас і даўжыню прэфікса. Даўжыня прэфікса адлюстраванага адраса пасля аднімання 96 павінна знаходзіцца ў межах IPv4, інакш стварэнне завершыцца няўдачай. `network` і `prefix` вяртаюць нармаваныя значэнні.
+B89nbI3nnLAuYpkqqLaZOw `contains` спачатку нармавае адрас, які правяраецца, а затым параўноўвае яго з сеткавым дыяпазонам той жа сям'і. Таму нават стандартны сеткавы дыяпазон натыўнага IPv6 не ўключае адлюстраваныя адрасы. Калі неабходна захаваць першапачатковую сям'ю адрасоў, палі пратакола трэба захоўваць асобна ў зыходным выглядзе.
+@README.md/he/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # התאמת רשת לכתובות דו-ערימה
+u4yaXLyOIGmCWrod4je11g `CidrNet` מציב כתובות IPv4 שהומרו ל-IPv6 וכתובות IPv4 מקוריות באותה משפחת כתובות לצורך השוואה. בעת יצירת המבנה מנקה את סיבי המארח, ובבדיקות חוזרות די להנרמל את הכתובת ולהשוות את מסכת הרשת. הן הפירוק והן השאילתה אינם מקצים זיכרון.
+mam74TXYfvXwZ8xNmyZa9A # שימוש
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg אפשר לקרוא רשת עם אורך הקידומת באמצעות `parse`, או להעביר כתובת ואורך קידומת באמצעות `new`. אורך הקידומת של הכתובת הממופה פחות 96 חייב להימצא בטווח של IPv4; אחרת יצירת המבנה תיכשל. `network` ו-`prefix` מחזירים תוצאה מנורמלת.
+B89nbI3nnLAuYpkqqLaZOw `contains` מנרמל תחילה את הכתובת הנבדקת ואז משווה אותה לרשת מאותה משפחת כתובות. לפיכך, גם רשת ברירת המחדל של IPv6 מקורי אינה כוללת כתובות ממופות. שדות הפרוטוקול שצריכים לשמר את משפחת הכתובות המקורית צריכים להישמר בנפרד בערכם המקורי.
+@README.md/sv/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Matchning av nätverkssegment för dual-stack-adresser
+u4yaXLyOIGmCWrod4je11g `CidrNet` jämför IPv4-adresser mappade till IPv6 med ursprungliga IPv4-adresser inom samma adressfamilj. Vid konstruktion rensas värdbitarna, och vid upprepade kontroller räcker det att normalisera adressen och jämföra masken. Varken analys eller sökning allokerar minne.
+mam74TXYfvXwZ8xNmyZa9A # Användning
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Använd `parse` för att läsa ett nätverkssegment med prefixlängd, eller `new` för att ange adress och prefixlängd. Prefixlängden för en mappad adress minus 96 måste ligga inom IPv4-området, annars misslyckas konstruktionen. `network` och `prefix` returnerar normaliserade resultat.
+B89nbI3nnLAuYpkqqLaZOw `contains` normaliserar först den adress som ska kontrolleras och jämför sedan med nätverkssegment inom samma familj. Därför inkluderar inte ens ursprungliga IPv6-standardsegment mappade adresser. Protokollfält som ska behålla den ursprungliga adressfamiljen bör spara originalvärdet separat.
+@README.md/ur/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # دو اسٹیک ایڈریس کے نیٹ ورک سیکشن سے مطابقت
+u4yaXLyOIGmCWrod4je11g `CidrNet`، IPv6 میں نقش شدہ IPv4 ایڈریس اور اصل IPv4 ایڈریس کو ایک ہی ایڈریس فیملی میں رکھ کر ان کا موازنہ کرتا ہے۔ تعمیر کے وقت ہوسٹ بٹس صاف کر دیے جاتے ہیں، اور دہرائی جانے والی جانچ میں صرف ایڈریس کو نارملائز کرکے ماسک کا موازنہ کرنا ہوتا ہے۔ تحلیل اور تلاش، دونوں میں کوئی میموری مختص نہیں کی جاتی۔
+mam74TXYfvXwZ8xNmyZa9A # استعمال
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` سے پریفکس لمبائی کے ساتھ نیٹ ورک سیکشن پڑھا جا سکتا ہے، یا `new` کے ذریعے ایڈریس اور پریفکس لمبائی بھیجی جا سکتی ہے۔ نقش شدہ ایڈریس کی پریفکس لمبائی میں سے 96 منہا کرنے کے نتیجے کی قدر لازماً IPv4 کی حد کے اندر ہونی چاہیے، بصورتِ دیگر تعمیر ناکام ہو جائے گی۔ `network` اور `prefix` نارملائز کردہ نتائج واپس کرتے ہیں۔
+B89nbI3nnLAuYpkqqLaZOw `contains` پہلے جانچے جانے والے ایڈریس کو نارملائز کرتا ہے، پھر اسی فیملی کے نیٹ ورک سیکشن سے موازنہ کرتا ہے۔ اسی لیے اصل IPv6 کے ڈیفالٹ نیٹ ورک سیکشن میں بھی نقش شدہ ایڈریس شامل نہیں ہوتا۔ اگر پروٹوکول فیلڈز کے لیے اصل ایڈریس فیملی برقرار رکھنی ہو تو اصل قدریں الگ محفوظ کرنا چاہییں۔
+@README.md/as/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # ডুৱেল-ষ্টেক ঠিকনাৰ নেটৱৰ্ক খণ্ড মিলান
+u4yaXLyOIGmCWrod4je11g `CidrNet`-এ IPv6-লৈ মেপ কৰা IPv4 ঠিকনা আৰু মূল IPv4 ঠিকনাক একে ঠিকনা-পৰিয়ালত ৰাখি তুলনা কৰে। নিৰ্মাণৰ সময়ত হোষ্ট বিটসমূহ মচি দিয়া হয়; পুনৰ পৰীক্ষা কৰাৰ সময়ত কেৱল ঠিকনাটো স্বাভাৱিকীকৰণ কৰি মাস্ক তুলনা কৰিলেই হয়। বিশ্লেষণ আৰু অনুসন্ধান—দুয়োটাতে কোনো মেমৰি বণ্টন কৰা নহয়।
+mam74TXYfvXwZ8xNmyZa9A # ব্যৱহাৰ
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` ব্যৱহাৰ কৰি প্ৰিফিক্স দৈৰ্ঘ্যযুক্ত নেটৱৰ্ক খণ্ড পঢ়িব পাৰি; `new`-ৰ জৰিয়তে ঠিকনা আৰু প্ৰিফিক্স দৈৰ্ঘ্যও পাৰিব পাৰি। মেপ কৰা ঠিকনাৰ প্ৰিফিক্স দৈৰ্ঘ্যৰ পৰা 96 বাদ দিয়াৰ পিছত ফলাফলটো IPv4-ৰ পৰিসৰৰ ভিতৰত থাকিবই লাগিব, নহ’লে নিৰ্মাণ বিফল হ’ব। `network` আৰু `prefix`-এ স্বাভাৱিকীকৃত ফলাফল ঘূৰাই দিয়ে।
+B89nbI3nnLAuYpkqqLaZOw `contains`-এ প্ৰথমে পৰীক্ষা কৰিবলগীয়া ঠিকনাটো স্বাভাৱিকীকৰণ কৰে, তাৰ পিছত একে পৰিয়ালৰ নেটৱৰ্ক খণ্ডৰ সৈতে তুলনা কৰে। সেয়েহে মূল IPv6-ৰ ডিফল্ট নেটৱৰ্ক খণ্ডেও মেপ কৰা ঠিকনা অন্তৰ্ভুক্ত নকৰে। মূল ঠিকনা-পৰিয়ালৰ প্ৰ’ট’ক’ল ক্ষেত্ৰসমূহ ৰাখিবলগীয়া হ’লে মূল মানবোৰ পৃথকভাৱে সংৰক্ষণ কৰিব লাগিব।
+@README.md/ko/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # 이중 스택 주소의 네트워크 구간 매칭
+u4yaXLyOIGmCWrod4je11g `CidrNet`은 IPv6로 매핑된 IPv4 주소와 네이티브 IPv4 주소를 동일한 주소족 내에서 비교합니다. 생성 시 호스트 비트를 제거하며, 중복 검사 시에는 주소를 정규화하고 마스크만 비교하면 됩니다. 파싱 및 조회 시에는 메모리를 할당하지 않습니다.
+mam74TXYfvXwZ8xNmyZa9A # 사용법
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse`로 프리픽스 길이가 포함된 네트워크 구간을 읽거나, `new`에 주소와 프리픽스 길이를 전달하여 생성할 수 있습니다. 매핑된 주소의 프리픽스 길이에서 96을 뺀 값은 반드시 IPv4 범위에 있어야 하며, 그렇지 않으면 생성이 실패합니다. `network`와 `prefix`는 정규화된 결과를 반환합니다.
+B89nbI3nnLAuYpkqqLaZOw `contains`는 먼저 조회할 주소를 정규화한 후 동일한 주소족의 네트워크 구간을 비교합니다. 따라서 네이티브 IPv6의 기본 네트워크 구간에도 매핑된 주소는 포함되지 않습니다. 원본 주소족의 프로토콜 필드를 유지해야 하는 경우, 원본 값을 별도로 저장해야 합니다.
+@README.md/tt/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Ике стеклы адреслар өчен челтәр өлешләрен туры китерү
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6-га күчерелгән IPv4 адресларын һәм оригиналь IPv4 адресларын бер үк адрес гаиләсендә чагыштыра. Конструкторда хост битләре ташлана, кабат тикшергәндә адресны нормальләштереп масканы чагыштыру гына җитә. Анализлау һәм эзләү хәтер бүлми.
+mam74TXYfvXwZ8xNmyZa9A # Куллану
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` ярдәмендә префикс озынлыгы белән челтәр өлешен укырга яки `new` аша адрес белән префикс озынлыгын тапшырырга мөмкин. Күчерелгән адрес өчен префикс озынлыгыннан 96 алып ташлагач калган сан IPv4 диапазонына керергә тиеш, югыйсә конструкторлау уңышсыз була. `network` һәм `prefix` нормальләштерелгән нәтиҗәне кайтара.
+B89nbI3nnLAuYpkqqLaZOw `contains` башта тикшереләсе адресны нормальләштерә, аннары бер үк гаиләдәге челтәр өлешләрен чагыштыра. Шуңа күрә оригиналь IPv6-ның стандарт челтәр өлеше дә күчерелгән адресны үз эченә алмый. Оригиналь адрес гаиләсен саклау кирәк булган протокол кырлары өчен башлангыч кыйммәтләрне аерым сакларга була.
+@README.md/ne/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # द्वि-स्ट्याक ठेगानाको नेटवर्क खण्ड मिलान
+u4yaXLyOIGmCWrod4je11g `CidrNet` ले IPv6 मा म्याप गरिएका IPv4 ठेगाना र मौलिक IPv4 ठेगानालाई एउटै ठेगाना परिवारमा राखेर तुलना गर्छ। निर्माण गर्दा होस्ट बिटहरू हटाइन्छ, र पुनः जाँच गर्दा ठेगाना मानकीकरण गरी मास्क तुलना गर्नु पर्याप्त हुन्छ। विश्लेषण र खोज दुवैमा मेमोरी आवंटन हुँदैन।
+mam74TXYfvXwZ8xNmyZa9A # प्रयोग
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` प्रयोग गरेर प्रिफिक्स लम्बाइसहितको नेटवर्क खण्ड पढ्न सकिन्छ, वा `new` मार्फत ठेगाना र प्रिफिक्स लम्बाइ पठाएर पनि बनाउन सकिन्छ। म्याप गरिएको ठेगानाको प्रिफिक्स लम्बाइबाट 96 घटाएपछि परिणाम IPv4 को दायराभित्र हुनुपर्छ, अन्यथा निर्माण असफल हुन्छ। `network` र `prefix` ले मानकीकृत परिणाम फर्काउँछन्।
+B89nbI3nnLAuYpkqqLaZOw `contains` ले पहिले जाँच गरिने ठेगानालाई मानकीकरण गरेर उसै परिवारको नेटवर्क खण्डसँग तुलना गर्छ। त्यसैले मौलिक IPv6 को डिफल्ट नेटवर्क खण्डले पनि म्याप गरिएका ठेगाना समावेश गर्दैन। मौलिक ठेगाना परिवारका प्रोटोकल क्षेत्रहरू कायम राख्नुपर्ने भए मूल मानहरू छुट्टै सञ्चय गर्नुपर्छ।
+@README.md/es/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Coincidencia de rangos de red para direcciones de doble pila
+u4yaXLyOIGmCWrod4je11g `CidrNet` compara en la misma familia de direcciones las direcciones IPv4 mapeadas a IPv6 y las direcciones IPv4 nativas. Durante la construcción se eliminan los bits de host; en las comprobaciones posteriores, solo es necesario normalizar las direcciones y comparar las máscaras. Ni el análisis ni las consultas asignan memoria.
+mam74TXYfvXwZ8xNmyZa9A # Uso
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Utilice `parse` para leer un rango de red con su longitud de prefijo, o `new` pasando una dirección y su longitud de prefijo. La longitud del prefijo de la dirección mapeada menos 96 debe estar dentro del rango IPv4; de lo contrario, la construcción fallará. `network` y `prefix` devuelven el resultado normalizado.
+B89nbI3nnLAuYpkqqLaZOw `contains` primero normaliza la dirección a comprobar y luego la compara con el rango de red de la misma familia. Por tanto, el rango de red predeterminado de IPv6 nativo tampoco incluye las direcciones mapeadas. Los campos del protocolo que deban conservar la familia de direcciones original deben guardar por separado su valor original.
+@README.md/af/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Netwerkgroep-ooreenkoms vir dubbelstapeladresse
+u4yaXLyOIGmCWrod4je11g `CidrNet` plaas IPv4-adresse wat na IPv6 toegewys is en oorspronklike IPv4-adresse in dieselfde adresfamilie vir vergelyking. Tydens konstruksie word die gasheerbite uitgeskakel; by herhaalde kontroles hoef slegs die adresse genormaliseer en die maskers vergelyk te word. Geen geheue word tydens ontleding of navrae toegewys nie.
+mam74TXYfvXwZ8xNmyZa9A # Gebruik
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Gebruik `parse` om 'n netwerkgroep met 'n voorvoegellengte te lees, of `new` om 'n adres en voorvoegellengte oor te dra. Die voorvoegellengte van 'n toegewysde adres minus 96 moet binne die IPv4-omvang val; anders misluk die konstruksie. `network` en `prefix` gee genormaliseerde resultate terug.
+B89nbI3nnLAuYpkqqLaZOw `contains` normaliseer eers die adres wat ondersoek moet word en vergelyk dit dan met netwerkgroepe van dieselfde familie. Daarom sluit die versteknetwerkgroep van oorspronklike IPv6 ook nie toegewysde adresse in nie. Protokolvelde wat die oorspronklike adresfamilie moet behou, moet die oorspronklike waardes afsonderlik stoor.
+@README.md/ku/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Lihevhatina parçeyên torê yên navnîşanên du-stack
+u4yaXLyOIGmCWrod4je11g `CidrNet` navnîşanên IPv4 ên ku wekî IPv6 hatine nexşandin û navnîşanên xwerû yên IPv4 di heman malbata navnîşanan de bi hev re berawird dike. Dema avakirinê bitên mêvan tên paqijkirin; di kontrolên dubare de tenê divê navnîşan were standardkirin û maske were berawirdkirin. Di şîrovekirin û lêgerînê de tu bîranîn nayê veqetandin.
+mam74TXYfvXwZ8xNmyZa9A # Awayê bikaranînê
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Bi `parse` parçeyên torê yên bi dirêjahiya pêşgir bixwînin; herwiha bi `new` dikarîn navnîşan û dirêjahiya pêşgir derbas bikin. Dirêjahiya pêşgir a navnîşana nexşandî piştî kêmkirina 96 divê di navbera IPv4 de be, wekî ne avakirin têk diçe. `network` û `prefix` encamên standardkirî vedigerînin.
+B89nbI3nnLAuYpkqqLaZOw `contains` pêşî navnîşana lêgerrînê standard dike, paşê parçeya torê ya heman malbatê berawird dike. Ji ber vê yekê parçeya torê ya xwerû ya IPv6 jî bi awayekî bingehîn navnîşana nexşandî nahewîne. Ji bo qadên protokolan ên ku divê malbata navnîşanên orîjînal biparêzin, divê nirxên orîjînal bi awayekî cuda bên hilanîn.
+@README.md/sl/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Ujemanje omrežnih segmentov z naslovi v dual-stack okolju
+u4yaXLyOIGmCWrod4je11g `CidrNet` v isti adresni družini primerja naslove IPv4, preslikane v IPv6, z izvornimi naslovi IPv4. Med konstruiranjem se izničijo gostiteljski bitovi, ponovna preverjanja pa zahtevajo le normalizacijo naslova in primerjavo maske. Razčlenjevanje in poizvedbe ne alokirata pomnilnika.
+mam74TXYfvXwZ8xNmyZa9A # Uporaba
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Z `parse` preberete omrežni segment s predponno dolžino, z `new` pa podate naslov in dolžino predpone. Dolžina predpone preslikanega naslova, zmanjšana za 96, mora biti znotraj območja IPv4, sicer konstrukcija ne uspe. Postopki `network` in `prefix` vrnejo normalizirano vrednost.
+B89nbI3nnLAuYpkqqLaZOw `contains` najprej normalizira preverjani naslov, nato pa ga primerja z omrežnim segmentom iste družine. Zato izvorni privzeti omrežni segment IPv6 ne vsebuje preslikanih naslovov. Polja protokola, ki morajo ohraniti izvorno adresno družino, je treba izvirno vrednost shraniti ločeno.
+@README.md/pt/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Correspondência de sub-redes para endereços de pilha dupla
+u4yaXLyOIGmCWrod4je11g O `CidrNet` coloca endereços IPv4 mapeados para IPv6 e endereços IPv4 nativos na mesma família de endereços para comparação. Durante a construção, os bits do host são zerados; em verificações subsequentes, basta normalizar o endereço e comparar a máscara. Nem a análise nem as consultas alocam memória.
+mam74TXYfvXwZ8xNmyZa9A # Uso
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Use `parse` para ler uma sub-rede com seu comprimento de prefixo, ou `new` para passar um endereço e um comprimento de prefixo. O comprimento do prefixo do endereço mapeado, subtraído de 96, deve estar dentro do intervalo IPv4; caso contrário, a construção falha. `network` e `prefix` retornam resultados normalizados.
+B89nbI3nnLAuYpkqqLaZOw O `contains` primeiro normaliza o endereço a ser verificado e, em seguida, compara com a sub-rede da mesma família. Por isso, a sub-rede padrão de um IPv6 nativo também não inclui endereços mapeados. Campos de protocolo que precisam preservar a família de endereços original devem ter seus valores originais salvos separadamente.
+@README.md/my/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # ဒူးလွှာလိပ်စာ၏ ကွန်ရက်အပိုင်းကိုက်ညီမှု
+u4yaXLyOIGmCWrod4je11g `CidrNet` သည် IPv6 သို့ ချိတ်ဆက်ထားသော IPv4 လိပ်စာများနှင့် မူလ IPv4 လိပ်စာများကို လိပ်စာမျိုးရင်းတစ်ခုတည်းအတွင်း နှိုင်းယှဉ်သည်။ တည်ဆောက်ရာတွင် အိမ်ထောင်စုဘက်များကို ဖျက်ရှားပြီး ထပ်တလဲလဲစစ်ဆေးရာ၌ လိပ်စာကို ပုံမှန်ပြုကာ မှန်ကွက်ကို နှိုင်းယှဉ်ရန်သာ လိုအပ်သည်။ ဖတ်ရှုခြင်းနှင့် ရှာဖွေခြင်းတို့သည် မှတ်ဉာဏ်မခွဲဝေပါ။
+mam74TXYfvXwZ8xNmyZa9A # အသုံးပြုနည်း
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` ဖြင့် အရှေ့ပိုင်းအလျားပါသော ကွန်ရက်အပိုင်းကို ဖတ်ရှုနိုင်သကဲ့သို့ `new` ဖြင့်လည်း လိပ်စာနှင့် အရှေ့ပိုင်းအလျားကို ဖြတ်သွင်းနိုင်သည်။ ချိတ်ဆက်ထားသော လိပ်စာ၏ အရှေ့ပိုင်းအလျားမှ 96 ကို နုတ်လိုက်သည့်တန်ဖိုးသည် IPv4 အတိုင်းအတာအတွင်း ရှိရမည်ဖြစ်ပြီး မဟုတ်ပါက တည်ဆောက်မှု မအောင်မြင်ပါ။ `network` နှင့် `prefix` တို့သည် ပုံမှန်ပြုထားသော ရလဒ်ကို ပြန်ပေးသည်။
+B89nbI3nnLAuYpkqqLaZOw `contains` သည် စစ်ဆေးမည့် လိပ်စာကို ဦးစွာ ပုံမှန်ပြုပြီးနောက် မျိုးရင်းတစ်ခုတည်းရှိ ကွန်ရက်အပိုင်းနှင့် နှိုင်းယှဉ်သည်။ ထို့ကြောင့် မူလ IPv6 ကွန်ရက်အပိုင်းတွင်လည်း ချိတ်ဆက်ထားသော လိပ်စာများ ပါဝင်ခြင်းမရှိပါ။ မူလ လိပ်စာမျိုးရင်းကို ထိန်းသိမ်းရမည့် ပရိုတိုကောစာရွက်များအတွက် မူလတန်ဖိုးများကို သီးခြား သိမ်းဆည်းထားရမည်။
+@README.md/de/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Übereinstimmung von Netzsegmenten für Dual-Stack-Adressen
+u4yaXLyOIGmCWrod4je11g `CidrNet` ordnet IPv4-Adressen, die in IPv6 gemappt sind, und nativen IPv4-Adressen derselben Adressfamilie zu. Bei der Konstruktion werden die Host-Bits gelöscht; bei wiederholten Überprüfungen müssen lediglich die Adressen normalisiert und die Masken verglichen werden. Weder die Analyse noch die Abfrage erfordern Speicherzuweisung.
+mam74TXYfvXwZ8xNmyZa9A # Verwendung
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Mit `parse` können Netzsegmente inklusive Präfixlänge gelesen werden; alternativ kann mit `new` eine Adresse zusammen mit der Präfixlänge übergeben werden. Die Präfixlänge der gemappten Adresse minus 96 muss innerhalb des IPv4-Bereichs liegen, andernfalls schlägt die Konstruktion fehl. `network` und `prefix` geben normalisierte Ergebnisse zurück.
+B89nbI3nnLAuYpkqqLaZOw `contains` normalisiert zunächst die zu prüfende Adresse und vergleicht sie anschließend mit dem Netzsegment derselben Adressfamilie. Daher enthalten auch die Standardnetzsegmente von nativem IPv6 keine gemappten Adressen. Protokollfelder, die die ursprüngliche Adressfamilie beibehalten sollen, müssen separat im Originalwert gespeichert werden.
+@README.md/it/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Corrispondenza dei blocchi di rete per gli indirizzi a doppio stack
+u4yaXLyOIGmCWrod4je11g `CidrNet` colloca gli indirizzi IPv4 mappati in IPv6 e gli indirizzi IPv4 nativi nella stessa famiglia di indirizzi per poterli confrontare. Durante la costruzione vengono azzerati i bit relativi all'host; nelle verifiche successive è sufficiente normalizzare gli indirizzi e confrontare le maschere. Né l'analisi né le query allocano memoria.
+mam74TXYfvXwZ8xNmyZa9A # Utilizzo
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg È possibile utilizzare `parse` per leggere un blocco di rete con lunghezza del prefisso, oppure `new` passando un indirizzo e la relativa lunghezza del prefisso. La lunghezza del prefisso dell'indirizzo mappato, sottratta di 96, deve rientrare nell'intervallo consentito per IPv4; in caso contrario, la costruzione fallisce. `network` e `prefix` restituiscono il risultato normalizzato.
+B89nbI3nnLAuYpkqqLaZOw `contains` normalizza prima l'indirizzo da verificare, quindi lo confronta con i blocchi di rete della stessa famiglia. Di conseguenza, nemmeno i blocchi di rete predefiniti per IPv6 nativo includono gli indirizzi mappati. I campi del protocollo che richiedono il mantenimento della famiglia di indirizzi originale devono essere salvati separatamente con il loro valore originale.
+@README.md/bg/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Съвпадение на мрежови сегменти за адреси с двоен стек
+u4yaXLyOIGmCWrod4je11g `CidrNet` поставя IPv4 адресите, картографирани в IPv6, и нативните IPv4 адреси в едно и също адресно семейство за сравнение. При конструиране се изчистват битове за хоста, а при повторно проверяване е достатъчно адресите да се нормализират и маските да се сравнят. При разбора и заявките не се аллокира памет.
+mam74TXYfvXwZ8xNmyZa9A # Начин на употреба
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg С `parse` може да се прочете мрежов сегмент с дължина на префикса, а с `new` може да се предадат адрес и дължина на префикса. Дължината на префикса на картографирания адрес, минус 96, трябва да попада в диапазона на IPv4; в противен случай конструирането се проваля. `network` и `prefix` връщат нормализирани резултати.
+B89nbI3nnLAuYpkqqLaZOw `contains` първо нормализира проверявания адрес, а след това го сравнява с мрежовия сегмент от същото семейство. Затова мрежовият сегмент по подразбиране за нативен IPv6 също не включва картографирани адреси. Полетата на протокола, които трябва да запазят оригиналното адресно семейство, следва да се съхраняват отделно в първоначалния им вид.
+@README.md/uz/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Ikki stekli manzillarning tarmoq segmentlariga mosligi
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6 ga akslantirilgan IPv4 manzillari bilan mahalliy IPv4 manzillarni bir xil manzillar oilasida taqqoslaydi. Tuzilish paytida mezbon bitlari tozalanadi, takroriy tekshiruvlarda esa manzilni standartlashtirish va niqobni taqqoslash kifoya. Tahlil va qidiruv jarayonida xotira ajratilmaydi.
+mam74TXYfvXwZ8xNmyZa9A # Ishlatish tartibi
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` yordamida prefiks uzunligi ko‘rsatilgan tarmoq segmentini o‘qish mumkin, shuningdek, `new` orqali manzil va prefiks uzunligini o‘tkazish mumkin. Akslantirilgan manzilning prefiks uzunligidan 96 ni ayirganda natija IPv4 diapazonida bo‘lishi kerak, aks holda tuzish muvaffaqiyatsiz tugaydi. `network` va `prefix` standartlashtirilgan natijani qaytaradi.
+B89nbI3nnLAuYpkqqLaZOw `contains` avval tekshiriladigan manzilni standartlashtiradi, so‘ng bir xil oiladagi tarmoq segmenti bilan taqqoslaydi. Shu sababli mahalliy IPv6 ning standart tarmoq segmenti akslantirilgan manzilni o‘z ichiga olmaydi. Dastlabki manzillar oilasining protokol maydonlarini saqlab qolish kerak bo‘lsa, ularning asl qiymatlarini alohida saqlash lozim.
+@README.md/sr/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Погођање мрежних сегмената за адресе са двоструким стеком
+u4yaXLyOIGmCWrod4je11g `CidrNet` пореди IPv4 адресе мапиране у IPv6 и изворне IPv4 адресе у оквиру исте адресне фамилије. При конструисању бришу се бити домаћина, а при поновљеним проверама довољно је нормализовати адресе и упоредити маске. Ни при парсирању ни при упитима не додељује се меморија.
+mam74TXYfvXwZ8xNmyZa9A # Начин употребе
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Функцијом `parse` могу се учитати мрежни сегменти са дужином префикса, а помоћу `new` могу се пренети адреса и дужина префикса. Дужина префикса мапиране адресе, након одузимања 96, мора припадати опсегу IPv4; у супротном конструисање не успева. `network` и `prefix` враћају нормализоване резултате.
+B89nbI3nnLAuYpkqqLaZOw `contains` најпре нормализује адресу коју треба проверити, а затим је пореди са сегментом исте адресне фамилије. Стога ни подразумевани сегмент изворног IPv6 не обухвата мапиране адресе. Поља протокола која треба да задрже изворну адресну фамилију морају се засебно сачувати у оригиналном облику.
+@README.md/tl/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Pagtutugma ng Network Segment para sa Mga Dual-Stack na Address
+u4yaXLyOIGmCWrod4je11g `CidrNet` ay naglalarang parehong address family para sa mga IPv4 address na na-mapping sa IPv6 at mga native IPv4 address. Sa pagbuo, tinutanggal ang mga host bit; sa paulit-ulit na pag-check, sapat na lang ang pag-normalize ng address at paghahambing ng mask. Ang pag-parse at pag-query ay hindi naglalaan ng memorya.
+mam74TXYfvXwZ8xNmyZa9A # Paggamit
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Gamitin ang `parse` para basahin ang network segment na may prefix length, o gamitin ang `new` at ilipat ang address at prefix length. Ang prefix length ng na-mapped na address na binawasan ng 96 ay dapat nasa loob ng saklaw ng IPv4; kung hindi, mabibigo ang pagbuo. Ang `network` at `prefix` ay nagbabalik ng normalized na resulta.
+B89nbI3nnLAuYpkqqLaZOw Una munang ini-normalize ng `contains` ang address na susuriin, pagkatapos ay ikinukumpara ito sa network segment na nasa parehong address family. Dahil dito, ang default na network segment ng native IPv6 ay hindi rin kasama ang mga na-mapped na address. Ang mga protocol field na kailangang mapanatili ang orihinal na address family ay dapat i-imbak nang hiwalay ang original na value.
+@README.md/ml/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # ഇരട്ട-സ്റ്റാക്ക് വിലാസങ്ങളുടെ നെറ്റ്‌വർക്ക് സെഗ്മെന്റ് പൊരുത്തപ്പെടുത്തൽ
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6-യിലേക്ക് മാപ്പ് ചെയ്ത IPv4 വിലാസങ്ങളെയും സ്വാഭാവിക IPv4 വിലാസങ്ങളെയും ഒരേ അഡ്രസ് ഫാമിലിയിൽ വെച്ച് താരതമ്യം ചെയ്യുന്നു. നിർമ്മാണ സമയത്ത് ഹോസ്റ്റ് ബിറ്റുകൾ നീക്കം ചെയ്യുന്നു; ആവർത്തിച്ച പരിശോധനകളിൽ വിലാസങ്ങൾ നോർമലൈസ് ചെയ്ത് മാസ്കുകൾ താരതമ്യം ചെയ്താൽ മതി. പാർസിങ്ങിലും ക്വറികളിലും മെമ്മറി അലോക്കേഷൻ നടക്കുന്നില്ല.
+mam74TXYfvXwZ8xNmyZa9A # ഉപയോഗരീതി
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` ഉപയോഗിച്ച് പ്രീഫിക്സ് ദൈർഘ്യമുള്ള നെറ്റ്‌വർക്ക് സെഗ്മെന്റ് വായിക്കാം; `new` ഉപയോഗിച്ച് വിലാസവും പ്രീഫിക്സ് ദൈർഘ്യവും നൽകിയും നിർമ്മിക്കാം. മാപ്പ് ചെയ്ത വിലാസത്തിന്റെ പ്രീഫിക്സ് ദൈർഘ്യത്തിൽ നിന്ന് 96 കുറച്ചാൽ ലഭിക്കുന്ന മൂല്യം IPv4 പരിധിക്കുള്ളിൽ ആയിരിക്കണം; അല്ലെങ്കിൽ നിർമ്മാണം പരാജയപ്പെടും. `network`, `prefix` എന്നിവ നോർമലൈസ് ചെയ്ത ഫലം തിരികെ നൽകും.
+B89nbI3nnLAuYpkqqLaZOw `contains` ആദ്യം പരിശോധിക്കേണ്ട വിലാസം നോർമലൈസ് ചെയ്ത്, തുടർന്ന് ഒരേ ഫാമിലിയിലെ നെറ്റ്‌വർക്ക് സെഗ്മെന്റുമായി താരതമ്യം ചെയ്യുന്നു. അതിനാൽ സ്വാഭാവിക IPv6-ന്റെ ഡിഫോൾട്ട് നെറ്റ്‌വർക്ക് സെഗ്മെന്റിൽ മാപ്പ് ചെയ്ത വിലാസങ്ങൾ ഉൾപ്പെടില്ല. യഥാർഥ അഡ്രസ് ഫാമിലിയുടെ പ്രോട്ടോക്കോൾ ഫീൽഡുകൾ സംരക്ഷിക്കേണ്ടതാണെങ്കിൽ, യഥാർഥ മൂല്യങ്ങൾ വേറിട്ട് സൂക്ഷിക്കണം.
+@README.md/pl/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Dopasowywanie segmentów sieciowych dla adresów z podwójnym stosem
+u4yaXLyOIGmCWrod4je11g `CidrNet` umieszcza w tej samej rodzinie adresów do porównania adresy IPv4 mapowane na IPv6 oraz natywne adresy IPv4. Podczas tworzenia usuwane są bity hosta, a przy ponownych sprawdzaniach wystarczy znormalizować adresy i porównać maski. Zarówno parsowanie, jak i wyszukiwanie nie alokują pamięci.
+mam74TXYfvXwZ8xNmyZa9A # Sposób użycia
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Użyj `parse`, aby odczytać segment sieciowy z długością prefiksu, lub `new`, przekazując adres i długość prefiksu. Długość prefiksu mapowanego adresu po odjęciu 96 musi mieścić się w zakresie IPv4; w przeciwnym razie utworzenie obiektu się nie powiedzie. `network` i `prefix` zwracają znormalizowane wyniki.
+B89nbI3nnLAuYpkqqLaZOw `contains` najpierw normalizuje sprawdzany adres, a następnie porównuje go z segmentem sieciowym tej samej rodziny. Dlatego domyślny segment sieciowy dla natywnych adresów IPv6 również nie obejmuje adresów mapowanych. Pola protokołu, które wymagają zachowania oryginalnej rodziny adresów, należy zapisać oddzielnie.
+@README.md/is/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Samsvörun netkappa fyrir tvístaða netfang
+u4yaXLyOIGmCWrod4je11g `CidrNet` ber saman IPv4-netfang sem vörpuð hafa verið yfir í IPv6 og upprunaleg IPv4-netfang innan sama netfangsflokks. Við smíði eru hlaðbústaðbitarnir fjarlægðir, og við endurtefna athugun nægir að staðla netfangin og bera maskuna saman. Hvorki greining né fyrirspurn úthlutar minni.
+mam74TXYfvXwZ8xNmyZa9A # Notkun
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Með `parse` má lesa netkappa með forskeytisstærð, eða nota `new` og færa inn netfang og forskeytisstærð. Forskeytisstærð vörpuðs netfangs mínus 96 verður að falla innan IPv4-bilsins, annars mistekst smíðin. `network` og `prefix` skila staðlaðri niðurstöðu.
+B89nbI3nnLAuYpkqqLaZOw `contains` staðlar fyrst netfangið sem á að athuga og ber þá saman við netkappa í sama flokki. Því inniheldur sjálfgefinn netkappa upprunalegs IPv6 ekki vörpuð netfang. Fyrir samskiptareglur sem þurfa að varðveita upprunalegan netfangsflokk er nauðsynlegt að vista upprunalegu gildin sérstaklega.
+@README.md/hu/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # A kettős verem-című hálózati tartományok illesztése
+u4yaXLyOIGmCWrod4je11g A `CidrNet` az IPv6-ra leképezett IPv4-címeket és a natív IPv4-címeket ugyanabban a címcsaládban hasonlítja össze. Az objektum létrehozásakor törli a gazdagép-biteket; ismételt ellenőrzéskor elegendő normalizálni a címet és összehasonlítani a maszkot. Sem a felbontás, sem a lekérdezés nem foglal memóriát.
+mam74TXYfvXwZ8xNmyZa9A # Használat
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg A `parse` függvénnyel előtaghosszal ellátott hálózati tartományt lehet olvasni, illetve a `new` függvénnyel címet és előtaghosszat is át lehet adni. A leképezett cím előtaghosszából levonva 96-ot az eredménynek az IPv4 tartományába kell esnie, ellenkező esetben a létrehozás sikertelen. A `network` és a `prefix` függvény normalizált eredményt ad vissza.
+B89nbI3nnLAuYpkqqLaZOw A `contains` először normalizálja a vizsgálandó címet, majd összehasonlítja az azonos címcsaládhoz tartozó hálózati tartománnyal. Emiatt a natív IPv6 alapértelmezett hálózati tartománya sem tartalmazza a leképezett címeket. Ha a protokoll mezői miatt meg kell őrizni az eredeti címcsaládot, az eredeti értéket külön el kell menteni.
+@README.md/km/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # ការផ្គូផ្គងបណ្ដាញសម្រាប់អាសយដ្ឋានស្តេកទ្វេ
+u4yaXLyOIGmCWrod4je11g `CidrNet` ដាក់អាសយដ្ឋាន IPv4 ដែលបានផ្គូផ្គងទៅ IPv6 និងអាសយដ្ឋាន IPv4 ដើមទៅក្នុងគ្រួសារអាសយដ្ឋានតែមួយដើម្បីប្រៀបធៀប។ នៅពេលបង្កើត វាលុបប៊ីតម៉ាស៊ីន ហើយនៅពេលត្រួតពិនិត្យដដែល គ្រាន់តែធ្វើឱ្យអាសយដ្ឋានស្តង់ដារ និងប្រៀបធៀបម៉ាស។ ទាំងការវិភាគ និងការស្វែងរកមិនបំណះអង្គចងចាំទេ។
+mam74TXYfvXwZ8xNmyZa9A # របៀបប្រើ
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg ប្រើ `parse` ដើម្បីអានបណ្ដាញដែលមានប្រវែងប្រីហ្វិក ឬប្រើ `new` ដោយបញ្ជូនអាសយដ្ឋាន និងប្រវែងប្រីហ្វិក។ ប្រវែងប្រីហ្វិកនៃអាសយដ្ឋានផ្គូផ្គង បន្ទាប់ពីដក 96 ចេញ ត្រូវតែស្ថិតក្នុងចន្លោះ IPv4 បើមិនដូច្នោះ ការបង្កើតនឹងបរាជ័យ។ `network` និង `prefix` ត្រឡប់លទ្ធផលដែលបានធ្វើឱ្យស្តង់ដារ។
+B89nbI3nnLAuYpkqqLaZOw `contains` ធ្វើឱ្យអាសយដ្ឋានដែលត្រូវពិនិត្យស្តង់ដារសិន រួចប្រៀបធៀបនឹងបណ្ដាញក្នុងគ្រួសារតែមួយ។ ដូច្នេះ បណ្ដាញស្តង់ដាររបស់ IPv6 ដើមក៏មិនរួមបញ្ចូលអាសយដ្ឋានផ្គូផ្គងដែរ។ វាលពិធីការដែលត្រូវរក្សាគ្រួសារអាសយដ្ឋានដើម គួររក្សាទុកតម្លៃដើមដោយឡែក។
+@README.md/th/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # การจับคู่ช่วงเครือข่ายของที่อยู่แบบดับเบิลสแต็ก
+u4yaXLyOIGmCWrod4je11g `CidrNet` จัดที่อยู่ IPv4 ที่แมปเข้ากับ IPv6 และที่อยู่ IPv4 ดั้งเดิมไว้ในตระกูลที่อยู่เดียวกันเพื่อเปรียบเทียบ ขณะสร้างจะล้างบิตโฮสต์ และเมื่อตรวจสอบซ้ำก็เพียงทำให้ที่อยู่เป็นรูปแบบมาตรฐานแล้วเปรียบเทียบมาสก์ ทั้งการแยกส่วนและการค้นหาจะไม่มีการจัดสรรหน่วยความจำ。
+mam74TXYfvXwZ8xNmyZa9A # วิธีใช้งาน
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg ใช้ `parse` อ่านช่วงเครือข่ายพร้อมความยาวพรีฟิกซ์ หรือใช้ `new` ส่งที่อยู่และความยาวพรีฟิกซ์เข้าไปได้ ความยาวพรีฟิกซ์ของที่อยู่ที่แมปแล้วเมื่อลบด้วย 96 แล้วต้องอยู่ในช่วงของ IPv4 มิฉะนั้นการสร้างจะล้มเหลว `network` และ `prefix` คืนค่าผลลัพธ์ที่ทำเป็นรูปแบบมาตรฐานแล้ว。
+B89nbI3nnLAuYpkqqLaZOw `contains` จะทำให้ที่อยู่ที่ต้องการตรวจสอบเป็นรูปแบบมาตรฐานก่อน แล้วจึงเปรียบเทียบกับช่วงเครือข่ายในตระกูลเดียวกัน ดังนั้นช่วงเครือข่าย IPv6 ดั้งเดิมจึงไม่รวมที่อยู่ที่แมปไว้โดยค่าเริ่มต้น หากต้องการรักษาฟิลด์โปรโตคอลของตระกูลที่อยู่ต้นฉบับไว้ ควรบันทึกค่าต้นฉบับแยกต่างหาก。
+@README.md/id/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Pencocokan segmen jaringan alamat dual-stack
+u4yaXLyOIGmCWrod4je11g `CidrNet` membandingkan alamat IPv4 yang dipetakan ke IPv6 dengan alamat IPv4 asli dalam famili alamat yang sama. Saat konstruksi, bit host dihapus; saat pemeriksaan ulang, cukup normalisasi alamat dan bandingkan mask-nya. Baik parsing maupun kueri tidak mengalokasikan memori.
+mam74TXYfvXwZ8xNmyZa9A # Penggunaan
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Gunakan `parse` untuk membaca segmen jaringan beserta panjang prefiksnya, atau gunakan `new` dengan meneruskan alamat dan panjang prefiks. Panjang prefiks alamat yang dipetakan setelah dikurangi 96 harus berada dalam rentang IPv4; jika tidak, konstruksi akan gagal. `network` dan `prefix` mengembalikan hasil yang telah dinormalisasi.
+B89nbI3nnLAuYpkqqLaZOw `contains` terlebih dahulu menormalisasi alamat yang akan diperiksa, lalu membandingkannya dengan segmen jaringan dalam famili yang sama. Oleh karena itu, segmen jaringan default untuk IPv6 asli juga tidak mencakup alamat yang dipetakan. Untuk protokol yang perlu mempertahankan famili alamat asli, nilai aslinya harus disimpan secara terpisah.
+@README.md/lt/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Dvigubo stekelio adresų tinklo segmentų atitikties tikrinimas
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv4 adresus, pritaikytus IPv6, ir natūralius IPv4 adresus lygina tame pačiame adresų šeimos kontekste. Konstravimo metu išvalomos priimančiosios dalies bitės, o atliekant pakartotinius patikrinimus tereikia suvienodinti adresus ir palyginti kaukes. Nei analizė, nei užklausos neatlieka atminties skyrimo.
+mam74TXYfvXwZ8xNmyZa9A # Naudojimas
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Su `parse` galima perskaityti tinklo segmentą su prefikso ilgiu, taip pat su `new` perduoti adresą ir prefikso ilgį. Pritaikyto adreso prefikso ilgis, atėmus 96, privalo patekti į IPv4 intervalą, antraip konstravimas nepavyks. `network` ir `prefix` grąžina suvienodintus rezultatus.
+B89nbI3nnLAuYpkqqLaZOw `contains` pirmiausia suvienodina tikrinamą adresą, o tada lygina tos pačios šeimos tinklo segmentus. Todėl natūralus IPv6 numatytasis tinklo segmentas taip pat neapima pritaikytų adresų. Protokolų laukus, kuriems būtinas originalios adresų šeimos išsaugojimas, reikia išsaugoti atskirai.
+@README.md/gl/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Correspondencia de bloques de rede para enderezos de dobre pila
+u4yaXLyOIGmCWrod4je11g `CidrNet` compara os enderezos IPv4 mapeados como IPv6 cos enderezos IPv4 nativos dentro da mesma familia de enderezos. Na construción, limpanse os bits do host; nas comprobacións repetidas, só se normaliza o enderezo e compárase a máscara. O parseo e as consultas non asignan memoria.
+mam74TXYfvXwZ8xNmyZa9A # Uso
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Use `parse` para ler un bloque de rede cunha lonxitude de prefixo, ou ben use `new` pasando o enderezo e a lonxitude do prefixo. A lonxitude do prefixo dun enderezo mapeado menos 96 debe caer dentro do rango IPv4; en caso contrario, a construción fallará. `network` e `prefix` devolven resultados normalizados.
+B89nbI3nnLAuYpkqqLaZOw `contains` normaliza primeiro o enderezo a comprobar e despois o compara co bloque da mesma familia. Polo tanto, o bloque por defecto dos enderezos IPv6 nativos tampouco contén enderezos mapeados. Os campos de protocolo que precisen conservar a familia de enderezos orixinal deben gardarse por separado cos seus valores orixinais.
+@README.md/lo/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # ການຈັບຄູ່ຊ່ວງເຄືອຂ່າຍຂອງທີ່ຢູ່ແບບສອງສະຕັກ
+u4yaXLyOIGmCWrod4je11g `CidrNet` ຈະນຳທີ່ຢູ່ IPv4 ທີ່ຖືກແປງເປັນ IPv6 ແລະ ທີ່ຢູ່ IPv4 ອຳສາດ ມາປຽບທຽບໃນຊົນຊັ້ນທີ່ຢູ່ດຽວກັນ. ໃນຂະບວນການສ້າງຈະລຶບບິດໂຮສ໌ອອກ, ແລະ ເມື່ອກວດສອບຊ້ຳຕ້ອງການພຽງແຕ່ປັບທີ່ຢູ່ໃຫ້ເປັນມາດຕະຖານ ແລະ ປຽບທຽບມາສກ໌. ທັງການວິເຄາະ ແລະ ການສອບຖາມ ບໍ່ຕ້ອງຈັດສັນໜ່ວຍຄວາມຈຳ.
+mam74TXYfvXwZ8xNmyZa9A # ວິທີໃຊ້ງານ
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg ໃຊ້ `parse` ເພື່ອອ່ານຊ່ວງເຄືອຂ່າຍທີ່ມີຄວາມຍາວຂອງເພຣຟິກ, ຫຼື ໃຊ້ `new` ໂດຍສົ່ງທີ່ຢູ່ ແລະ ຄວາມຍາວຂອງເພຣຟິກເຂົ້າໄປ. ຄວາມຍາວຂອງເພຣຟິກຂອງທີ່ຢູ່ທີ່ຖືກແປງ ເມື່ອຫຼຸດ 96 ອອກແລ້ວ ຕ້ອງຢູ່ໃນຂອບເຂດຂອງ IPv4, ຖ້າບໍ່ດັ່ງນັ້ນການສ້າງຈະລົ້ມເຫຼວ. `network` ແລະ `prefix` ຈະສົ່ງຄືນຜົນທີ່ປັບເປັນມາດຕະຖານແລ້ວ.
+B89nbI3nnLAuYpkqqLaZOw `contains` ຈະປັບທີ່ຢູ່ທີ່ຕ້ອງກວດສອບໃຫ້ເປັນມາດຕະຖານກ່ອນ, ແລ້ວຈຶ່ງປຽບທຽບກັບຊ່ວງເຄືອຂ່າຍໃນຊົນຊັ້ນດຽວກັນ. ດັ່ງນັ້ນ ຊ່ວງເຄືອຂ່າຍດັ້ງເດີມຂອງ IPv6 ກໍບໍ່ໄດ້ລວມທີ່ຢູ່ທີ່ຖືກແປງເຂົ້າມາ. ສຳລັບຟີລດ໌ຂອງໂປຣໂຕຄອນທີ່ຕ້ອງຮັກສາຊົນຊັ້ນທີ່ຢູ່ເດີມໄວ້, ຄວນບັນທຶກຄ່າເດີມໄວ້ຕ່າງຫາກ.
+@README.md/ja/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # デュアルスタックアドレスのセグメントマッチング
+u4yaXLyOIGmCWrod4je11g `CidrNet` は、IPv6 にマッピングされた IPv4 アドレスとネイティブな IPv4 アドレスを同じアドレスファミリー内で比較します。構築時にホストビットをクリアするため、重複チェック時にはアドレスの正規化とマスクの比較のみを行えばよいです。解析とクエリではメモリを割り当てません。
+mam74TXYfvXwZ8xNmyZa9A # 使用方法
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` でプレフィックス長付きのセグメントを読み込むほか、`new` でアドレスとプレフィックス長を渡して作成することもできます。マッピングアドレスのプレフィックス長から 96 を引いた値は IPv4 の範囲内に収まる必要があり、そうでない場合は構築に失敗します。`network` と `prefix` は正規化された結果を返します。
+B89nbI3nnLAuYpkqqLaZOw `contains` はまず照会対象のアドレスを正規化し、同じファミリーのセグメントと比較します。そのため、ネイティブな IPv6 のデフォルトセグメントもマッピングアドレスを包含しません。元のアドレスファミリーのプロトコルフィールドを保持する必要がある場合は、原値を別途保存する必要があります。
+@README.md/nl/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Netwerksegmentmatching voor dual-stackadressen
+u4yaXLyOIGmCWrod4je11g `CidrNet` plaatst naar IPv6 gemapte IPv4-adressen en native IPv4-adressen in dezelfde adresfamilie voor vergelijking. Bij de constructie worden de hostbits gewist; bij herhaalde controles volstaat het normaliseren van het adres en het vergelijken van het masker. Zowel parsing als query's alloceren geen geheugen.
+mam74TXYfvXwZ8xNmyZa9A # Gebruik
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Gebruik `parse` om een netwerksegment met prefixlengte te lezen, of gebruik `new` om een adres en prefixlengte door te geven. De prefixlengte van een gemapt adres minus 96 moet binnen het IPv4-bereik vallen, anders mislukt de constructie. `network` en `prefix` retourneren het genormaliseerde resultaat.
+B89nbI3nnLAuYpkqqLaZOw `contains` normaliseert eerst het te controleren adres en vergelijkt vervolgens het netwerksegment binnen dezelfde adresfamilie. Daarom omvat een native IPv6-standaardsegment evenmin gemapte adressen. Voor protocolvelden die de oorspronkelijke adresfamilie moeten behouden, dient de oorspronkelijke waarde apart te worden opgeslagen.
+@README.md/et/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Dual-stack aadresside võrgusegmendi sobitamine
+u4yaXLyOIGmCWrod4je11g `CidrNet` võrdleb IPv6-ks kaardistatud IPv4-aadresse ja kohalikke IPv4-aadresse ühes aadressiperekonnas. Konstrueerimisel kustutatakse hostibid; korduvate kontrollide korral piisab aadresside normaliseerimisest ja maskide võrdlemisest. Tõlgendamine ja päringud ei eralda mälu.
+mam74TXYfvXwZ8xNmyZa9A # Kasutamine
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Kasutage `parse`-i eesliitepikkusega võrgusegmendi lugemiseks või `new`-i, edastades aadressi ja eesliitepikkuse. Kaardistatud aadressi eesliitepikkus peab pärast 96 lahutamist jääma IPv4 vahemikku, muidu ebaõnnestub konstrueerimine. `network` ja `prefix` tagastavad normaliseeritud tulemused.
+B89nbI3nnLAuYpkqqLaZOw `contains` normaliseerib esmalt kontrollitava aadressi ja võrdleb seejärel sama aadressiperekonna võrgusegmenti. Seetõttu ei sisalda ka kohaliku IPv6 vaikimisi võrgusegment kaardistatud aadresse. Kui on vaja säilitada algset aadressiperekonda, tuleb vastavad protokoliväljad originaalväärtustena eraldi salvestada.
+@README.md/zh-TW/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # 雙棧地址的網段匹配
+u4yaXLyOIGmCWrod4je11g `CidrNet` 將映射為 IPv6 的 IPv4 地址與原生 IPv4 地址置於同一地址族中進行比較。建立時會清除主機位，重複檢查時只需將地址規範化並比較遮罩。解析與查詢均不分配記憶體。
+mam74TXYfvXwZ8xNmyZa9A # 用法
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg 用 `parse` 讀取帶前綴長度的網段，也可用 `new` 傳入地址與前綴長度。映射地址的前綴長度減去 96 後必須落在 IPv4 範圍內，否則建立會失敗。`network` 與 `prefix` 回傳規範化後的結果。
+B89nbI3nnLAuYpkqqLaZOw `contains` 會先將待查詢地址規範化，再比較同屬的網段。因此原生 IPv6 的預設網段也不包含映射地址。需要保留原始地址族協定欄位的程式碼，應另外儲存原值。
+@README.md/bn/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # ডুয়াল-স্ট্যাক ঠিকানার নেটওয়ার্ক সেগমেন্ট মিলান
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6-এ ম্যাপ করা IPv4 ঠিকানা এবং মূল IPv4 ঠিকানাকে একই অ্যাড্রেস ফ্যামিলিতে তুলনা করে। নির্মাণের সময় হোস্ট বিট মুছে ফেলা হয়; পুনরাবৃত্তি পরীক্ষার সময় শুধু ঠিকানা স্বাভাবিকীকরণ এবং মাস্ক তুলনা করলেই যথেষ্ট। বিশ্লেষণ ও কোয়েরি—উভয় ক্ষেত্রেই মেমোরি বরাদ্দ করা হয় না।
+mam74TXYfvXwZ8xNmyZa9A # ব্যবহার
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` দিয়ে প্রিফিক্স দৈর্ঘ্যসহ নেটওয়ার্ক সেগমেন্ট পড়া যায়, বা `new`-এ ঠিকানা ও প্রিফিক্স দৈর্ঘ্য পাঠিয়েও তৈরি করা যায়। ম্যাপ করা ঠিকানার প্রিফিক্স দৈর্ঘ্য থেকে 96 বিয়োগ করলে ফলাফল অবশ্যই IPv4 পরিসরের মধ্যে থাকতে হবে, নাহলে নির্মাণ ব্যর্থ হবে। `network` ও `prefix` স্বাভাবিকীকৃত ফলাফল ফেরত দেয়।
+B89nbI3nnLAuYpkqqLaZOw `contains` প্রথমে পরীক্ষার ঠিকানাটি স্বাভাবিকীকরণ করে, তারপর একই ফ্যামিলির নেটওয়ার্ক সেগমেন্টের সঙ্গে তুলনা করে। তাই মূল IPv6-এর ডিফল্ট নেটওয়ার্ক সেগমেন্টও ম্যাপ করা ঠিকানা অন্তর্ভুক্ত করে না। যেসব প্রোটোকল ফিল্ডে মূল অ্যাড্রেস ফ্যামিলি বজায় রাখতে হয়, সেগুলোর মূল মান আলাদাভাবে সংরক্ষণ করতে হবে।
+@README.md/uk/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Співпадіння підмереж для адрес подвійного стека
+u4yaXLyOIGmCWrod4je11g `CidrNet` порівнює IPv4-адреси, відображені в IPv6, та нативні IPv4-адреси в межах однієї адресної сім'ї. Під час конструювання обнуляються хостові біти, а при повторних перевірках достатньо нормалізувати адреси та порівняти маски. Аналіз і пошук не виділяють пам'яті.
+mam74TXYfvXwZ8xNmyZa9A # Використання
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Для читання підмережі з довжиною префікса використовуйте `parse`, а також можна передати адресу й довжину префікса через `new`. Довжина префікса відображеної адреси після віднімання 96 має належати діапазону IPv4, інакше конструювання завершиться невдачею. `network` і `prefix` повертають нормалізовані результати.
+B89nbI3nnLAuYpkqqLaZOw `contains` спочатку нормалізує адресу, яку потрібно перевірити, а потім порівнює її з підмережею тієї самої адресної сім'ї. Тому навіть підмережа за замовчуванням для нативного IPv6 не містить відображених адрес. Поля протоколу, що мають зберігати початкову адресну сім'ю, потрібно зберігати окремо.
+@README.md/ru/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Сопоставление подсетей для адресов с двойным стеком
+u4yaXLyOIGmCWrod4je11g `CidrNet` помещает IPv4-адреса, отображённые в IPv6, и нативные IPv4-адреса в одно и то же семейство адресов для сравнения. При построении обнуляются хостовые биты, а при повторных проверках достаточно нормализовать адреса и сравнить маски. Ни при разборе, ни при запросах память не выделяется.
+mam74TXYfvXwZ8xNmyZa9A # Использование
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Используйте `parse` для чтения подсети с длиной префикса или `new` для передачи адреса и длины префикса. Длина префикса отображённого адреса минус 96 должна находиться в допустимом диапазоне для IPv4, иначе создание объекта завершится неудачей. Методы `network` и `prefix` возвращают нормализованные значения.
+B89nbI3nnLAuYpkqqLaZOw `contains` сначала нормализует проверяемый адрес, а затем сравнивает его с подсетью того же семейства. Поэтому подсеть по умолчанию для нативного IPv6 также не включает отображённые адреса. Если необходимо сохранить исходное семейство адресов, соответствующее поле протокола следует сохранить отдельно.
+@README.md/am/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # የድር ገጽ ማዛመድ ለድር ገጽ አድራሻዎች
+u4yaXLyOIGmCWrod4je11g `CidrNet` የተመለከተውን IPv4 አድራሻዎች ወደ IPv6 በመቀየር ከተፈጥሯዊ IPv4 አድራሻዎች ጋር በአንድ የአድራሻ ቡድን ውስጥ ያነጻጽራል። በመገንባት ጊዜ የአዳኝ ቢቶችን ያስወግዳል፤ ደጋግሞ ሲፈተሽ የአድራሻውን መደበኛ ቅርጽ ያደርገህ መነጻጸር ብቻ ይበቃል። መተርጎምና መፈለግ ሙሉ በሙሉ ሜሞሪ አይመደቡም።
+mam74TXYfvXwZ8xNmyZa9A # አጠቃቀም
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse`ን በመጠቀም ከፕሬፊክስ ርዝመት ጋር ያለ ድር ገጽን ማንበብ ይቻላል፤ `new`ንም በመጠቀም አድራሻና የፕሬፊክስ ርዝመት መስጠት ይቻላል። የተመለከተው አድራሻ የፕሬፊክስ ርዝመት ከ96 በመቀነስ የሚቀረው በIPv4 ወሰን ውስጥ መሆን አለበት፤ ካልሆነ መገንባቱ ይከሽፋል። `network` እና `prefix` የተደበኙ ውጤቶችን ይመልሳሉ።
+B89nbI3nnLAuYpkqqLaZOw `contains` መጀመሪያ ለመፈተሽ የሚቀርበውን አድራሻ ወደ መደበኛ ቅርጽ ያስገባል፤ ከዚያም በተመሳሳይ የአድራሻ ቡድን ውስጥ ያለውን ድር ገጽ ይነጻጽራል። ስለዚህ የተፈጥሯዊ IPv6 መነሻ ድር ገጽም የተመለከተውን አድራሻ በአግባቡ አያካትትም። የመነሻውን የአድራሻ ቡድን ፕሮቶኮል ሜዳዎች ለመጠበቅ የሚያስፈልጉትን የመነሻ እሴቶች በተለይ መቀመጥ ያስፈልጋል።
+@README.md/ta/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # இரட்டை-ஸ்டாக்கில் முகவரிகளின் நெட்வொர்க் துண்டுப் பொருந்தல்
+u4yaXLyOIGmCWrod4je11g `CidrNet` என்பது IPv6-க்குப் பொருத்தப்பட்ட IPv4 முகவரிகளையும் அசல் IPv4 முகவரிகளையும் ஒரே முகவரி குடும்பத்தில் ஒப்பிடுகிறது. உருவாக்கும்போது ஹோஸ்ட் பிட்களை அழிப்பதால், மீண்டும் சரிபார்க்கும்போது முகவரியை ஒருமைப்படுத்தி மறைகுறியை மட்டும் ஒப்பிட்டால் போதும். பகுப்பாய்வும் தேடலும் இரண்டிலும் நினைவகம் ஒதுக்கப்படாது.
+mam74TXYfvXwZ8xNmyZa9A # பயன்பாடு
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg முன்னொட்டு நீளம் கொண்ட நெட்வொர்க் துண்டை `parse` மூலம் படிக்கலாம்; அல்லது முகவரியும் முன்னொட்டு நீளமும் கொண்டு `new` மூலம் வழங்கலாம். பொருத்தப்பட்ட முகவரியின் முன்னொட்டு நீளத்திலிருந்து 96-ஐக் கழித்த மதிப்பு IPv4 வரம்பிற்குள் இருக்க வேண்டும்; இல்லையெனில் உருவாக்கம் தோல்வியடையும். `network` மற்றும் `prefix` ஒருமைப்படுத்தப்பட்ட முடிவுகளைத் திருப்பித் தருகின்றன.
+B89nbI3nnLAuYpkqqLaZOw `contains` முதலில் சோதனை செய்யப்பட வேண்டிய முகவரியை ஒருமைப்படுத்தி, பின்னர் அதே குடும்பத்தைச் சேர்ந்த நெட்வொர்க் துண்டுடன் ஒப்பிடுகிறது. எனவே, அசல் IPv6 இயல்புநிலை நெட்வொர்க் துண்டும் பொருத்தப்பட்ட முகவரிகளை உள்ளடக்காது. அசல் முகவரி குடும்பத்தின் நெறிமுறைப் புலங்களைப் பாதுகாக்க வேண்டுமெனில், அசல் மதிப்புகளைத் தனித்துச் சேமிக்க வேண்டும்.
+@README.md/kn/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # ಡ್ಯುಯಲ್-ಸ್ಟ್ಯಾಕ್ ವಿಳಾಸಗಳ ನೆಟ್‌ವರ್ಕ್ ಸೆಗ್ಮೆಂಟ್ ಹೊಂದಾಣಿಕೆ
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6 ಗೆ ಮ್ಯಾಪ್ ಮಾಡಲಾದ IPv4 ವಿಳಾಸಗಳನ್ನು ಮತ್ತು ಮೂಲ IPv4 ವಿಳಾಸಗಳನ್ನು ಒಂದೇ ವಿಳಾಸ ಕುಲದಲ್ಲಿ ಹೋಲಿಸುತ್ತದೆ. ನಿರ್ಮಾಣದಲ್ಲಿ ಹೋಸ್ಟ್ ಬಿಟ್‌ಗಳನ್ನು ಶೂನ್ಯಗೊಳಿಸಲಾಗುತ್ತದೆ; ಪುನರಾವರ್ತಿತ ಪರಿಶೀಲನೆಗಳಲ್ಲಿ ವಿಳಾಸವನ್ನು ಸಾಮಾನ್ಯೀಕರಿಸಿ ಮಾಸ್ಕ್‌ಗಳನ್ನು ಹೋಲಿಸಿದರೆ ಸಾಕು. ವಿಶ್ಲೇಷಣೆ ಮತ್ತು ಕ್ವೆರಿಗಳು ಮೆಮೊರಿ ಮೀಸಲಿಡುವುದಿಲ್ಲ.
+mam74TXYfvXwZ8xNmyZa9A # ಬಳಕೆ
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` ಬಳಸಿ ಪ್ರೀಫಿಕ್ಸ್ ಉದ್ದವಿರುವ ನೆಟ್‌ವರ್ಕ್ ಸೆಗ್ಮೆಂಟ್ ಅನ್ನು ಓದಬಹುದು; ಅಥವಾ `new` ಮೂಲಕ ವಿಳಾಸ ಮತ್ತು ಪ್ರೀಫಿಕ್ಸ್ ಉದ್ದವನ್ನು ನೀಡಬಹುದು. ಮ್ಯಾಪ್ ಮಾಡಿದ ವಿಳಾಸದ ಪ್ರೀಫಿಕ್ಸ್ ಉದ್ದದಿಂದ 96 ಅನ್ನು ಕಡಿದ ಮೇಲಿನ ಮೌಲ್ಯವು IPv4 ವ್ಯಾಪ್ತಿಯಲ್ಲಿರಬೇಕು; ಇಲ್ಲದಿದ್ದರೆ ನಿರ್ಮಾಣ ವಿಫಲವಾಗುತ್ತದೆ. `network` ಮತ್ತು `prefix` ಸಾಮಾನ್ಯೀಕರಿಸಿದ ಫಲಿತಾಂಶಗಳನ್ನು ಹಿಂತಿರುಗಿಸುತ್ತವೆ.
+B89nbI3nnLAuYpkqqLaZOw `contains` ಮೊದಲು ಪರಿಶೀಲಿಸಬೇಕಾದ ವಿಳಾಸವನ್ನು ಸಾಮಾನ್ಯೀಕರಿಸಿ, ನಂತರ ಅದೇ ವಿಳಾಸ ಕುಲದ ನೆಟ್‌ವರ್ಕ್ ಸೆಗ್ಮೆಂಟ್‌ನೊಂದಿಗೆ ಹೋಲುತ್ತದೆ. ಆದ್ದರಿಂದ ಮೂಲ IPv6 ಡೀಫಾಲ್ಟ್ ನೆಟ್‌ವರ್ಕ್ ಸೆಗ್ಮೆಂಟ್‌ನಲ್ಲಿ ಮ್ಯಾಪ್ ಮಾಡಿದ ವಿಳಾಸಗಳು ಸೇರುವುದಿಲ್ಲ. ಮೂಲ ವಿಳಾಸ ಕುಲದ ಪ್ರೋಟೋಕಾಲ್ ಫೀಲ್ಡ್‌ಗಳನ್ನು ಉಳಿಸಿಕೊಳ್ಳಬೇಕಾದರೆ, ಮೂಲ ಮೌಲ್ಯಗಳನ್ನು ಪ್ರತ್ಯೇಕವಾಗಿ ಸಂಗ್ರಹಿಸಬೇಕು.
+@README.md/tr/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Çift Yığın Adreslerde Ağ Aralığı Eşleşmesi
+u4yaXLyOIGmCWrod4je11g `CidrNet`, IPv6'ya eşlenmiş IPv4 adreslerini ve yerel IPv4 adreslerini aynı adres ailesi içinde karşılaştırır. Oluşturma sırasında ana bilgisayar biti temizlenir; tekrarlanan denetimlerde yalnızca adresin normalleştirilmesi ve maskenin karşılaştırılması yeterlidir. Ayrıştırma ve sorgulama sırasında bellek tahsis edilmez.
+mam74TXYfvXwZ8xNmyZa9A # Kullanım
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` ile önek uzunluğu belirtilmiş bir ağ aralığı okunabilir; `new` ile adres ve önek uzunluğu da aktarılabilir. Eşlenmiş adresin önek uzunluğundan 96 çıkarıldığında sonuç IPv4 aralığında kalmalıdır, aksi halde oluşturma başarısız olur. `network` ve `prefix` normalleştirilmiş sonuçları döndürür.
+B89nbI3nnLAuYpkqqLaZOw `contains`, sorgulanan adresi önce normalleştirir, ardından aynı aileden ağ aralığıyla karşılaştırır. Bu nedenle yerel IPv6 varsayılan ağ aralığı da eşlenmiş adresleri içermez. Orijinal adres ailesine ait protokol alanlarının korunması gerekiyorsa, orijinal değerler ayrı olarak saklanmalıdır.
+@README.md/lv/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Divu kaudžu adresu tīkla segmentu saskaņošana
+u4yaXLyOIGmCWrod4je11g `CidrNet` salīdzina uz IPv6 pārveidotas IPv4 adreses un vietējās IPv4 adreses vienā adreses saimē. Konstruēšanas laikā tiek dzēsti hosta biti, un atkārtotas pārbaudes laikā pietiek normalizēt adresi un salīdzināt masku. Gan parsēšana, gan vaicājumi neatvēl atmiņu.
+mam74TXYfvXwZ8xNmyZa9A # Lietošana
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Ar `parse` var nolasīt tīkla segmentu kopā ar prefiksa garumu, bet ar `new` — norādīt adresi un prefiksa garumu. Pārveidotas adreses prefiksa garums, atņemot 96, obligāti jāatrodas IPv4 diapazonā, citādi konstrukcija neizdosies. `network` un `prefix` atgriež normalizētu rezultātu.
+B89nbI3nnLAuYpkqqLaZOw `contains` vispirms normalizē pārbaudāmo adresi un pēc tam salīdzina tās pašas saimes tīkla segmentu. Tādēļ arī vietējā IPv6 noklusējuma tīkla segments neietver pārveidoto adresi. Protokola laukus, kas saglabā oriģinālo adreses saimi, vērtības jāglabā atsevišķi.
+@README.md/ga/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Meaitseáil réimsí líonra le seoltaí dhá stac
+u4yaXLyOIGmCWrod4je11g `CidrNet` chuireann seoltaí IPv4 atá mapáilte go IPv6 agus seoltaí dúchasacha IPv4 i bhfíonra chéanna chun comparáid a dhéanamh. Ag tógáil, scriostar na bití óstáin; agus athsheiceáil á dhéanamh, ní gá ach an seoladh a chaighdeánú agus an masc a chur i gcomparáid. Ní dhéantar cuimhne a leithdháileadh ná le linn an pharsála ná le linn na d'fhiosrúchán.
+mam74TXYfvXwZ8xNmyZa9A # Úsáid
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Úsáidtear `parse` chun réimse líonra a bhfuil fad réimse aige a léamh; is féidir `new` a úsáid freisin chun seoladh agus fad réimse a sheoladh isteach. Tar éis 96 a tharraingt de fhad réimse an tseolta mhapáilte, ní mór an toradh a bheith laistigh de raon IPv4; murach sin, teipfidh an tógáil. Tugann `network` agus `prefix` an toradh caighdeánaithe ar ais.
+B89nbI3nnLAuYpkqqLaZOw `contains` caighdeánaíonn sé an seoladh atá le scrúdú ar dtús, agus ansin cuireann sé i gcomparáid é le réimse líonra den fhíonra chéanna. Dá bhrí sin, ní chuimsíonn réimse líonra réamhshocraithe IPv6 dúchasach seoltaí mapáilte ach oiread. Ba cheart na réimseacha prótacail a chaithfidh an fhíonra bunaidh a choinneáil a shábháil ar leithligh lena luachanna bunaidh.
+@README.md/te/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # డ్యూయల్-స్టాక్ చిరునామాల నెట్‌వర్క్ సెగ్మెంట్ సరిపోల్చడం
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6-కి మ్యాప్ చేయబడిన IPv4 చిరునామాలను మరియు స్థానిక IPv4 చిరునామాలను ఒకే అడ్రస్ ఫ్యామిలీలో పోల్చుతుంది. నిర్మాణ సమయంలో హోస్ట్ బిట్‌లను తొలగిస్తుంది; పునరావృత తనిఖీలో చిరునామాను సాధారణీకరించి మాస్క్‌ను పోల్చడం మాత్రమే అవసరం. పార్సింగ్ మరియు క్వెరీలు రెండూ మెమరీ కేటాయింపు చేయవు.
+mam74TXYfvXwZ8xNmyZa9A # వాడకం
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` తో ప్రిఫిక్స్ పొడవుతో కూడిన నెట్‌వర్క్ సెగ్మెంట్‌ను చదవవచ్చు, లేదా `new` కి చిరునామా మరియు ప్రిఫిక్స్ పొడవును అందించవచ్చు. మ్యాప్ చేసిన చిరునామాల ప్రిఫిక్స్ పొడవు నుండి 96 తీసివేసిన తర్వాత అది IPv4 పరిధిలో ఉండాలి, లేకుంటే నిర్మాణం విఫలమవుతుంది. `network` మరియు `prefix` సాధారణీకరించిన ఫలితాలను తిరిగి ఇస్తాయి.
+B89nbI3nnLAuYpkqqLaZOw `contains` ముందుగా తనిఖీ చేయాల్సిన చిరునామాను సాధారణీకరిస్తుంది, తర్వాత అదే ఫ్యామిలీకి చెందిన నెట్‌వర్క్ సెగ్మెంట్‌ను పోల్చుతుంది. అందువల్ల స్థానిక IPv6 డిఫాల్ట్ నెట్‌వర్క్ సెగ్మెంట్ కూడా మ్యాప్ చేసిన చిరునామాను చేర్చుకోదు. అసలైన అడ్రస్ ఫ్యామిలీని నిలుపుకోవాల్సిన ప్రోటోకాల్ ఫీల్డ్‌లు అసలు విలువను విడిగా నిల్వ చేయాలి.
+@README.md/or/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # ଡୁଆଲ୍-ଷ୍ଟାକ୍ ଠିକଣାର ନେଟୱର୍କ ସେଗ୍ମେଣ୍ଟ ମେଳ
+u4yaXLyOIGmCWrod4je11g `CidrNet` ମ୍ୟାପ୍ଡ୍ IPv6 ଭାବରେ ପ୍ରକାଶିତ IPv4 ଠିକଣା ଏବଂ ନେଟିଭ୍ IPv4 ଠିକଣାକୁ ଗୋଟିଏ ଠିକଣା ପରିବାରରେ ରଖି ତୁଳନା କରେ। ଗଠନ ସମୟରେ ହୋଷ୍ଟ ବିଟ୍‌ଗୁଡ଼ିକୁ କ୍ଲିୟର୍ କରାଯାଏ; ଦୂପ୍ଲିକେଟ୍ ଯାଞ୍ଚ ସମୟରେ କେବଳ ଠିକଣାକୁ ସାମାନ୍ୟୀକୃତ କରି ମାସ୍କ ତୁଳନା କଲେ ଯଥେଷ୍ଟ। ବିଶ୍ଳେଷଣ ଓ ଖୋଜା—ଉଭୟରେ କୌଣସି ମେମୋରି ଆବଣ୍ଟନ ହୁଏ ନାହିଁ।
+mam74TXYfvXwZ8xNmyZa9A # ବ୍ୟବହାର
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` ବ୍ୟବହାର କରି ପ୍ରିଫିକ୍ସ ଦୈର୍ଘ୍ୟ ସହିତ ନେଟୱର୍କ ସେଗ୍ମେଣ୍ଟ ପଢ଼ିହୁଏ, ଏହା ସହ `new` ମାଧ୍ୟମରେ ଠିକଣା ଏବଂ ପ୍ରିଫିକ୍ସ ଦୈର୍ଘ୍ୟ ଦେଲେ ମଧ୍ୟ ଯାଇପାରେ। ମ୍ୟାପ୍ଡ୍ ଠିକଣାର ପ୍ରିଫିକ୍ସ ଦୈର୍ଘ୍ୟରୁ 96 ବିୟୋଗ କରିବା ପରେ ମୂଲ୍ୟଟି IPv4 ପରିସରରେ ରହିବା ଆବଶ୍ୟକ, ନହେଲେ ଗଠନ ବିଫଳ ହେବ। `network` ଓ `prefix` ସାମାନ୍ୟୀକୃତ ଫଳାଫଳ ଫେରାଏ।
+B89nbI3nnLAuYpkqqLaZOw `contains` ପ୍ରଥମେ ଯାଞ୍ଚ କରାଯିବା ଠିକଣାକୁ ସାମାନ୍ୟୀକୃତ କରେ, ତା'ପରେ ସମାନ ପରିବାରର ନେଟୱର୍କ ସେଗ୍ମେଣ୍ଟ ସହ ତୁଳନା କରେ। ତେଣୁ ନେଟିଭ୍ IPv6 ଡିଫଲ୍ଟ ନେଟୱର୍କ ସେଗ୍ମେଣ୍ଟ ମଧ୍ୟ ମ୍ୟାପ୍ଡ୍ ଠିକଣାକୁ ଅନ୍ତର୍ଭୁକ୍ତ କରେ ନାହିଁ। ମୂଳ ଠିକଣା ପରିବାରର ପ୍ରୋଟୋକଲ୍ ଫିଲ୍ଡ ଗୁଡ଼ିକୁ ସଂରକ୍ଷଣ କରିବାକୁ ହେଲେ ସେଗୁଡ଼ିକର ମୂଲ୍ୟ ଅଲଗା ଭାବରେ ସଂରକ୍ଷଣ କରିବା ଉଚିତ୍।
+@README.md/ug/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # قوش ستېك ئادرېسلاردا تور بۆلىكى ماسلاشتۇرۇش
+u4yaXLyOIGmCWrod4je11g `CidrNet` IPv6 غا خەرىتىلىگەن IPv4 ئادرېسلىرىنى ۋە تەبىئىي IPv4 ئادرېسلىرىنى بىرلا ئادرېس ئائىلىسىدە سېلىشتۇرىدۇ. قۇرۇلغاندا ئۇيغۇنلاشتۇرۇش بىتلىرى تازىلىنىدۇ، قايتا تەكشۈرۈشتە پەقەت ئادرېسنى نورماللاشتۇرۇپ ماسكا سېلىشتۇرۇشلا يېتەرلىك. تەھلىل ۋە سۈرۈشتۈرۈش ھەر ئىككىسى ساقلىغۇچ ئاجرىتىپ تۇرمايدۇ.
+mam74TXYfvXwZ8xNmyZa9A # ئىشلىتىش ئۇسۇلى
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` بىلەن ئالدىنقى ئۇزۇنلۇقى بار تور بۆلىكىنى ئوقۇغىلى بولىدۇ، ياكى `new` ئارقىلىق ئادرېس ۋە ئالدىنقى ئۇزۇنلۇقنى كىرگۈزۈپ قۇرغىلى بولىدۇ. خەرىتىلىگەن ئادرېسنىڭ ئالدىنقى ئۇزۇنلۇقىدىن 96 نى چىقارغاندىن كېيىنكى قىممەت IPv4 دائىرىسىگە كىرىشى شەرت، بولمىسا قۇرۇش مەغلۇپ بولىدۇ. `network` ۋە `prefix` نورماللاشتۇرۇلغان نەتىجىنى قايتۇرىدۇ.
+B89nbI3nnLAuYpkqqLaZOw `contains` ئالدى بىلەن تەكشۈرۈلىدىغان ئادرېسنى نورماللاشتۇرۇپ، ئاندىن ئوخشاش ئائىلىدىكى تور بۆلىكى بىلەن سېلىشتۇرىدۇ. شۇڭا تەبىئىي IPv6 نىڭ كۆڭۈلدىكى تور بۆلىكىمۇ خەرىتىلىگەن ئادرېسنى ئۆز ئىچىگە ئالمايدۇ. ئەسلىدىن ئادرېس ئائىلىسىنىڭ پروتوكول مەيدانلىرىنى ساقلاپ قېلىش كېرەك بولسا، ئەسلى قىممەتنى ئايرىم ساقلاش كېرەك.
+@README.md/eu/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Bi pilareko helbideen sare-tartearen parekatzea
+u4yaXLyOIGmCWrod4je11g `CidrNet`-ek IPv6ra mapatutako IPv4 helbideak eta jatorrizko IPv4 helbideak helbide-famila berean konparatzen ditu. Eraikuntzan ostalari-bitak garbitzen dira; berriztasun-egiaztaketan helbidea normalizatu eta maskara konparatzea besterik ez da behar. Ez da memoria esleitzen ez deskonposizioan ezta kontsultetan ere.
+mam74TXYfvXwZ8xNmyZa9A # Erabilera
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` erabiliz irakur daiteke aurrez-ahul-luzerarekin baterako sare-tarte bat; halaber, `new` bidez helbidea eta aurrez-ahul-luzera eman daitezke. Helbide mapatuaren aurrez-ahul-luzeratik 96 kentzean lortutako balioak IPv4ren tartean egon behar du; bestela eraikuntza huts egiten du. `network` eta `prefix` funtzioek emaitza normalizatuak itzultzen dituzte.
+B89nbI3nnLAuYpkqqLaZOw `contains` funtzioak lehenik kontsultatzeko helbidea normalizatzen du eta ondoren bere familiako sare-tartearekin konparatzen du. Horregatik jatorrizko IPv6ko sare-tarte lehenetsiek ere ez dute mapatutako helbiderik barne hartzen. Helbide-famila jatorriko protokolo-eremuak gorde behar badira, jatorrizko balioak beste nonbait gorde behar dira.
+@README.md/mr/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # दुहेरी-स्टॅक पत्त्यांच्या नेटवर्क सेगमेंटची जुळणी
+u4yaXLyOIGmCWrod4je11g `CidrNet` हे IPv6 मध्ये प्रतिबिंबित केलेल्या IPv4 पत्त्यांची आणि मूळ IPv4 पत्त्यांची तुलना एकाच पत्ता-कुळात करते. निर्मितीच्या वेळी होस्ट बिट्स साफ केले जातात; पुनरावृत्ती तपासणीत केवळ पत्ता प्रमाणीकृत करून मास्कची तुलना करणे पुरेसे असते. विश्लेषण आणि क्वेरी या दोन्हींसाठी कोणतीही मेमरी वाटप केली जात नाही.
+mam74TXYfvXwZ8xNmyZa9A # वापर
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` वापरून प्रीफिक्स लांबीसह नेटवर्क सेगमेंट वाचता येते; किंवा `new` वापरून पत्ता आणि प्रीफिक्स लांबी पास करता येते. प्रतिबिंबित पत्त्याची प्रीफिक्स लांबी 96 ने कमी केल्यानंतर ती IPv4 च्या परासात असली पाहिजे, अन्यथा निर्मिती अपयशी ठरते. `network` आणि `prefix` प्रमाणीकृत परिणाम परत करतात.
+B89nbI3nnLAuYpkqqLaZOw `contains` प्रथम तपासायचा पत्ता प्रमाणीकृत करते आणि नंतर त्याच कुळातील नेटवर्क सेगमेंटशी तुलना करते. त्यामुळे मूळ IPv6 चा डीफॉल्ट नेटवर्क सेगमेंटही प्रतिबिंबित पत्ता समाविष्ट करत नाही. मूळ पत्ता-कुळाशी संबंधित प्रोटोकॉल फील्ड जतन करणे आवश्यक असल्यास, मूळ मूल्ये स्वतंत्रपणे साठवावीत.
+@README.md/hr/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # Podudaranje mrežnih segmenata s adresama dvostrukog stoga
+u4yaXLyOIGmCWrod4je11g `CidrNet` upoređuje IPv4 adrese preslikane u IPv6 i izvorne IPv4 adrese u okviru iste adresne obitelji. Pri konstrukciji brišu se bitovi domaćina; pri provjeri ponavljanja dovoljno je normalizirati adresu i usporediti maske. Ni analiza ni upiti ne dodjeljuju memoriju.
+mam74TXYfvXwZ8xNmyZa9A # Upotreba
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg Koristite `parse` za čitanje mrežnog segmenta s duljinom prefiksa ili `new` za proslijeđivanje adrese i duljine prefiksa. Duljina prefiksa preslikane adrese nakon oduzimanja 96 mora biti unutar raspona IPv4; u suprotnom konstrukcija ne uspijeva. `network` i `prefix` vraćaju normalizirane rezultate.
+B89nbI3nnLAuYpkqqLaZOw `contains` prvo normalizira adresu koju treba provjeriti, a zatim uspoređuje mrežne segmente iste obitelji. Zato ni zadani mrežni segment izvornog IPv6-a ne obuhvaća preslikane adrese. Polja protokola koja trebaju zadržati izvornu adresnu obitelj moraju zasebno spremiti izvorne vrijednosti.
+@README.md/si/PaLDcQ2b15gf1JNS0nPeYg
+9tEbL92DmBf01JclyWu1_A # ද්වි-ස්ථාපිත ලිඛිතවල CIDR කොටස් ගැලපුම
+u4yaXLyOIGmCWrod4je11g `CidrNet` මගින් IPv6 ලෙස සිතියම්ගත කළ IPv4 ලිඛිත සහ මුල් IPv4 ලිඛිත එකම ලිඛිත පවුලක් තුළ සසඳයි. නිර්මාණයේදී හෝස්ට් බිට් ඉවත් කරන අතර, පුනරාවර්තන පරීක්ෂාවේදී ලිඛිතය සම්මානීකරණය කර මැස්ක් සසඳීම ප්‍රමාණවත්ය. විශ්ලේෂණය සහ විමසුම් යන දෙකටම මතකයක් වෙන් නොකරයි.
+mam74TXYfvXwZ8xNmyZa9A # භාවිතය
+tcViWnnpe7GAcwOmm6dJ8g ```rust
+WjlZV1Fp34-aiI8EWUvRFQ use mapped_cidr::CidrNet;
+53yoarXKcgMFjPUtlkeeYw fn main() {
+j-22vIC49lTKMEi2H8Xtfg let net = CidrNet::parse("::ffff:192.0.2.129/120").unwrap();
+XPsPyIyuVtaY2HPM8jMohA assert_eq!(net.prefix(), 24);
+AduyGCogg0z24VRUNqn3pA assert!(net.contains("192.0.2.7".parse().unwrap()));
+xvm0ND0kRzr3F7kIhrQiLQ assert!(!net.contains("192.0.3.7".parse().unwrap()));
+j9puHgaNvpb1sY_XsgqlVw ```
+dKQa2tcbBxICavjnL1TICg `parse` භාවිතයෙන් ප්‍රේක්ෂ දිග සහිත ජාල කොටසක් කියවිය හැක, `new` හරහා ලිඛිතය සහ ප්‍රේක්ෂ දිග පිරිවිදිය ද හැක. සිතියම්ගත ලිඛිතකට, එහි ප්‍රේක්ෂ දිගින් 96 අඩු කළ විට ලැබෙන අගය IPv4 පරාසය තුළ පිහිටිය යුතුය, නැතහොත් නිර්මාණය අසාර්ථක වේ. `network` සහ `prefix` සම්මානීකරණය කළ ප්‍රතිඵල ආපසු ලබා දේ.
+B89nbI3nnLAuYpkqqLaZOw `contains` විමසන ලිඛිතය පළමුව සම්මානීකරණය කර, පසුව එකම පවුලේ ජාල කොටස් සසඳයි. එබැවින් මුල් IPv6 මූලික ජාල කොටසක් සිතියම්ගත ලිඛිත අඩංගු නොකරයි. මුල් ලිඛිත පවුල තබා ගත යුතු ප්‍රතිකාර්මික අංග සඳහා මුල් අගය වෙනම සුරැකිය යුතුය.

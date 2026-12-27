@@ -2,7 +2,7 @@
 
 `v6pool` provides an IPv6 `/64` prefix value type, reserved interface identifier avoidance and deterministic derivation, zero-allocation bidirectional encoding/decoding for `ip6.arpa.`, and stateless forward-confirmed reverse DNS hostname encoding/decoding.
 
-Even with `std` disabled by default, it remains usable in `no_std` environments with `alloc`. The core encoding/decoding does not depend on regular expressions or serialization frameworks; hashing uniformly uses [ihash](https://atomgit.com/anydb/alg-hash/blob/main/ihash/README.md).
+By default, `std` is disabled, but it can still be used in a `no_std` environment with `alloc` enabled. The core encoding/decoding logic does not depend on regular expressions or serialization frameworks; hashing is uniformly handled by [ihash](https://atomgit.com/anydb/alg-hash/blob/main/ihash/README.md).
 
 ## Usage
 
